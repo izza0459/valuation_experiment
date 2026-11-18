@@ -5,11 +5,15 @@
 #
 # A failed build or a site that doesn't come up healthy puts the previous
 # code back. A `main` without experiment/deploy/ is never deployed.
+#
+# Staging runs this same script from its own folder, branch and site name
+# (axia-staging-autodeploy.service sets the three variables below).
 set -eu
 
-AXIA=/home/ubuntu/axia
+AXIA=${AXIA_DIR:-/home/ubuntu/axia}
 REPO=$AXIA/repo
 BRANCH=${AXIA_BRANCH:-main}
+SITE=${AXIA_SITE:-app.bayutaxia.com}
 DEPLOYED=$AXIA/deployed-sha
 log() { echo "$(date -u +%FT%TZ) $*"; }
 
@@ -39,6 +43,10 @@ chmod +x autodeploy.sh.new
 rm -rf app.prev && mv app app.prev && mv app.new app
 mkdir -p prev && cp docker-compose.yml Caddyfile backend-start.sh web.Dockerfile prev/
 for f in docker-compose.yml Caddyfile backend-start.sh web.Dockerfile autodeploy.sh; do mv "$f.new" "$f"; done
+
+# The port Caddy listens on: 80, or HTTP_PORT from this folder's .env.
+PORT=$(sed -n 's/^HTTP_PORT=//p' .env 2>/dev/null | tail -1)
+PORT=${PORT:-80}
 
 healthy() {
   for _ in $(seq 1 60); do

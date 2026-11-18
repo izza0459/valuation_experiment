@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Lato } from "next/font/google";
 import "./globals.css";
 import { QueryProvider } from "@/components/QueryProvider";
+import { StagingBanner } from "@/components/StagingBanner";
 
 // The theme's typeface (the rebuild names Bayut's Mediator first; Lato is
 // its open stand-in). Self-hosted by next/font, exposed as --font-sans.
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${lato.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="min-h-full" suppressHydrationWarning>
+        <StagingBanner />
         <QueryProvider>{children}</QueryProvider>
       </body>
     </html>

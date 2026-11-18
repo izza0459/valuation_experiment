@@ -1,0 +1,12 @@
+[Unit]
+Description=Deploy staging.bayutaxia.com from GitHub staging when it changes
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+# The same script as production, pointed at the staging folder, branch and site.
+Environment=AXIA_DIR=/home/ubuntu/axia-staging
+Environment=AXIA_BRANCH=staging
+Environment=AXIA_SITE=staging.bayutaxia.com
+ExecStart=/home/ubuntu/axia-staging/autodeploy.sh
