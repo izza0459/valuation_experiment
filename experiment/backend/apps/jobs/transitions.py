@@ -18,7 +18,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import Role
-from apps.accounts.permissions import is_platform_admin, roles_on_job
+from apps.accounts.permissions import is_platform_admin, may_review_own_work, roles_on_job
 from apps.audit.middleware import acting_as
 
 from .field_config import TABS, stage_tabs, where
@@ -103,11 +103,13 @@ def review_ready(job) -> list[str]:
 
     if not job.peer_reviewer_id:
         blockers.append("Assign a peer reviewer on the Check List.")
-    elif settings.PEER_REVIEW_REQUIRES_INDEPENDENT_REVIEWER and job.peer_reviewer_id in {
-        job.valuer_id,
-        job.registered_valuer_id,
-    }:
-        blockers.append("The peer reviewer must be someone other than the valuer or signing valuer.")
+    elif (
+        settings.PEER_REVIEW_REQUIRES_INDEPENDENT_REVIEWER
+        and job.peer_reviewer_id in {job.valuer_id, job.registered_valuer_id}
+        and not may_review_own_work(job.peer_reviewer)
+    ):
+        blockers.append("The peer reviewer must be someone other than the valuer or signing valuer, "
+                        "unless they hold the Peer reviewer override.")
     return blockers
 
 

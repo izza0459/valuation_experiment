@@ -75,4 +75,5 @@ export const ROLE_LABELS: Record<string, string> = {
   valuer: "Valuer",
   peer_reviewer: "Peer reviewer",
   counter_signatory: "Counter-signatory",
+  peer_review_override: "Peer reviewer override",
 };

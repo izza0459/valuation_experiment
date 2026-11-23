@@ -31,6 +31,12 @@ def has_global_role(user, role) -> bool:
     return bool(user and user.is_authenticated and role in (user.roles or []))
 
 
+def may_review_own_work(user) -> bool:
+    """Holds the Peer reviewer override: may be the peer reviewer on a job
+    where they are also the valuer or signing valuer."""
+    return has_global_role(user, Role.PEER_REVIEW_OVERRIDE) if user else False
+
+
 def can_create_jobs(user) -> bool:
     """Taking an instruction in: anyone signed in. What they may do with the
     job afterwards still follows their roles (ops: Setup only; a valuer who
