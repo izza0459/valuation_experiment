@@ -11,7 +11,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import Role
-from apps.accounts.permissions import is_platform_admin, roles_on_job
+from apps.accounts.permissions import is_platform_admin, may_review_own_work, roles_on_job
 from apps.audit.middleware import acting_as
 
 from .field_config import get_tab
@@ -43,6 +43,17 @@ def may_suggest(user, job, tab_key: str | None = None) -> bool:
     if job.status != JobStatus.PEER_REVIEW or Role.PEER_REVIEWER not in roles_on_job(user, job):
         return False
     return tab_key is None or (tab_key != "review" and bool(get_tab(tab_key)["fields"]))
+
+
+def reviews_own_work(job, user) -> bool:
+    """`user` is this job's peer reviewer and also its valuer, under the Peer
+    reviewer override: they answer their own suggestions."""
+    return bool(
+        user
+        and job.peer_reviewer_id == user.pk
+        and user.pk in {job.valuer_id, job.registered_valuer_id}
+        and may_review_own_work(user)
+    )
 
 
 def may_decide(user, job) -> bool:
@@ -91,7 +102,7 @@ def _open(job_id: int, suggestion_id: int) -> tuple[Job, ReviewerEdit]:
 
 
 def _check_may_decide(user, job, edit) -> None:
-    if edit.by_id == user.pk:
+    if edit.by_id == user.pk and not reviews_own_work(job, user):
         raise NotPermitted("The valuer answers your suggestions; you can withdraw one instead.")
     if not may_decide(user, job):
         raise NotPermitted("Only the valuer on this job can answer suggestions.")
@@ -171,4 +182,6 @@ def describe(edit: ReviewerEdit) -> dict:
         "by": str(edit.by) if edit.by else "", "by_id": edit.by_id, "at": edit.at, "status": status,
         "decided_by": str(decided_by) if decided_by else "", "decided_at": edit.accepted_at or edit.declined_at,
         "decline_reason": edit.decline_reason,
+        # Its author may answer it too: they are reviewing their own valuation.
+        "author_answers": reviews_own_work(edit.job, edit.by),
     }

@@ -4,6 +4,7 @@ the valuer accepts (saved like any edit) or declines with a reason. Sign-off
 waits until every suggestion is answered."""
 import pytest
 
+from apps.accounts.models import Role
 from apps.jobs.models import Job, ReviewerEdit
 from apps.jobs.tabs import TAB_EDIT_ROLES
 from apps.jobs.tests.test_tabs import bank, client_for, dan, job, patch
@@ -99,6 +100,19 @@ class TestSuggestions:
         assert res.status_code == 200 and res.json()["status"] == "accepted"
         assert Job.objects.get(pk=in_review.pk).summary.departures == "None, as instructed."
         assert not any("hasn't answered" in b for b in signoff_ready(in_review))
+
+    def test_reviewing_your_own_valuation_you_answer_your_own_suggestions(self, in_review, dan):
+        """Peer reviewer override: Dan is valuer and reviewer, so nobody else can answer."""
+        url = f"/api/jobs/{in_review.pk}/suggestions/{{}}/accept/"
+        Job.objects.filter(pk=in_review.pk).update(peer_reviewer=dan)
+        in_review.refresh_from_db()
+        made = suggest(dan, in_review, "summary", "departures", "None.").json()
+        assert client_for(dan).post(url.format(made["id"])).status_code == 403  # no override yet
+        dan.roles = [Role.VALUER, Role.PEER_REVIEW_OVERRIDE]
+        dan.save()
+        assert detail(dan, in_review)["suggestions"][0]["author_answers"] is True
+        res = client_for(dan).post(url.format(made["id"]))
+        assert res.status_code == 200 and res.json()["status"] == "accepted"
 
     def test_the_lead_stays_in_review_throughout(self, in_review, dan):
         made = suggest(in_review.peer_reviewer, in_review, "summary", "departures", "A").json()

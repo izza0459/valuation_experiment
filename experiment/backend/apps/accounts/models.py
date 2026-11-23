@@ -12,6 +12,10 @@ class Role(models.TextChoices):
     VALUER = "valuer", "Valuer"
     PEER_REVIEWER = "peer_reviewer", "Peer Reviewer"
     COUNTER_SIGNATORY = "counter_signatory", "Counter-signatory"
+    # A permission rather than a job role: its holder may peer-review (and so
+    # counter-sign) a valuation they are also the valuer on, which is
+    # otherwise refused (transitions.review_ready).
+    PEER_REVIEW_OVERRIDE = "peer_review_override", "Peer reviewer override"
 
 
 class User(AbstractUser):

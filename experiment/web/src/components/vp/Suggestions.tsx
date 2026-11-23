@@ -51,8 +51,9 @@ export function SuggestionItem({ jobId, s, canDecide, compact }: {
   const actions = useActions(jobId);
   const { data: me } = useMe();
   const mine = me?.authenticated && me.user.id === s.by_id;
-  // Nobody answers their own suggestion: its author can only withdraw it.
-  const decide = canDecide && !mine;
+  // Nobody answers their own suggestion (its author can only withdraw it),
+  // unless they are reviewing their own valuation under the override.
+  const decide = canDecide && (!mine || Boolean(s.author_answers));
   const [declining, setDeclining] = useState(false);
   const [reason, setReason] = useState("");
   const open = s.status === "open";

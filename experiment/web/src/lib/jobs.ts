@@ -137,6 +137,8 @@ export type Suggestion = {
   by_id: number | null;
   at: string;
   status: "open" | "accepted" | "declined";
+  /** The author is reviewing their own valuation (Peer reviewer override), so answers it too. */
+  author_answers?: boolean;
   decided_by: string;
   decided_at: string | null;
   decline_reason: string;

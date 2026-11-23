@@ -220,6 +220,12 @@ class TestSendForReview:
         res = move(client_for(dan), ready_job, S.PEER_REVIEW)
         assert res.status_code == 422 and "someone other than" in " ".join(res.json()["blockers"])
 
+    def test_the_peer_reviewer_override_lets_them_review_their_own_work(self, ready_job, dan):
+        dan.roles = [Role.VALUER, Role.PEER_REVIEW_OVERRIDE]
+        dan.save()
+        Job.objects.filter(pk=ready_job.pk).update(peer_reviewer=dan)
+        assert move(client_for(dan), ready_job, S.PEER_REVIEW).status_code == 200
+
     def test_independence_can_be_switched_off(self, ready_job, dan, settings):
         settings.PEER_REVIEW_REQUIRES_INDEPENDENT_REVIEWER = False
         Job.objects.filter(pk=ready_job.pk).update(peer_reviewer=dan)
@@ -280,6 +286,19 @@ class TestReview:
     def test_the_valuer_cannot_sign_off_their_own_work(self, in_review, dan):
         res = move(client_for(dan), in_review, S.ISSUED)
         assert res.status_code == 403 and res.json()["code"] == "forbidden"
+
+    def test_with_the_override_the_valuer_signs_off_their_own_work(self, job, dan):
+        dan.roles = [Role.VALUER, Role.PEER_REVIEW_OVERRIDE]
+        dan.save()
+        Job.objects.filter(pk=job.pk).update(peer_reviewer=dan)
+        job.refresh_from_db()
+        fill_everything(job)
+        in_review = get_to(job, S.PEER_REVIEW)
+        res = move(client_for(dan), in_review, S.ISSUED)
+        # Allowed to sign off: what's left is only the report's own checks
+        # (as in the reviewer's sign-off test above), never the role.
+        assert res.status_code != 403, res.json()
+        assert not any("someone other than" in b for b in res.json().get("blockers", []))
 
     def test_a_platform_admin_cannot_stand_in_for_the_reviewer(self, in_review):
         """A review only means something if the assigned person did it."""
