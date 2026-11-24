@@ -370,7 +370,43 @@ def comparables_chart(comparables: list[dict], subject_rate) -> dict | None:
     }
 
 
-def build_context(job, *, issued: bool | None = None) -> dict:
+def commentary_facts(job) -> commentary.Facts:
+    """What the commentary templates' blanks are filled from: the lead's own
+    fields (as the report prints them, left-out fields empty) and the ticked
+    comparables. Shared by the report, the form's fill and the review gate."""
+    excluded = set(job.report_exclusions or [])
+    prop = _without(job.property, "address", excluded)
+    summary = _without(job.summary, "summary", excluded)
+    inspection = _without(job.inspection, "inspection", excluded)
+    valuation = _without(job.valuation, "valuation", excluded)
+    plot_bearing = summary.property_category in PLOT_BEARING_CATEGORIES
+    return commentary.Facts(
+        beds=summary.no_of_bedrooms,
+        bua_sqft=_dec(summary.bua_sqft),
+        plot_sqft=_dec(summary.plot_area_sqft) if plot_bearing else None,
+        floor="G" if summary.property_category in VILLA_FLOOR_G else summary.property_floor_no,
+        views=inspection.views_summary or "",
+        building=prop.building_name or "",
+        community=prop.community_name or "",
+        category=summary.property_category or "",
+        occupancy=inspection.occupancy or "",
+        upgraded=bool(inspection.upgraded),
+        valuation_date=fmt_date(valuation.valuation_date),
+        market_value=_dec(valuation.market_value),
+        rate_per_sqft=_dec(valuation.market_value_rate_per_sqft),
+        parkings=summary.no_of_parkings if summary.parking in PARKING_PRESENT else None,
+        rent_low=_dec(valuation.market_rent_low),
+        rent_high=_dec(valuation.market_rent_high),
+        land_value=_dec(valuation.land_cost),
+        replacement_cost=_dec(valuation.construction_cost),
+        comparables=[
+            (link.comparable.status, link.comparable.price_aed, link.comparable.price_per_sqft)
+            for link in job.job_comparables.select_related("comparable").filter(selected=True)
+        ],
+    )
+
+
+def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> dict:
     """`issued` renders the job as a final report. It defaults to the job's
     lock; the issue flow passes True because it builds the final report
     before it locks the job."""
@@ -419,7 +455,9 @@ def build_context(job, *, issued: bool | None = None) -> dict:
     if prop.latitude is not None and prop.longitude is not None:
         coordinates = f"Latitude {prop.latitude}, Longitude {prop.longitude}"
     # A map with a pin, from the coordinates (CRM feedback RP-01).
-    location_map = location_map_key(job, prop.latitude, prop.longitude) if coordinates else ""
+    # Skipped when only the text is wanted (the review gate): the first build
+    # of a map fetches tiles.
+    location_map = location_map_key(job, prop.latitude, prop.longitude) if coordinates and with_map else ""
 
     interest = labels("summary", "interest_valued", summary.interest_valued)
     category = labels("summary", "property_category", summary.property_category)
@@ -603,30 +641,7 @@ def build_context(job, *, issued: bool | None = None) -> dict:
     )
 
     # The commentary templates' blanks, filled from the comparables and the job.
-    facts = commentary.Facts(
-        beds=beds,
-        bua_sqft=_dec(summary.bua_sqft),
-        plot_sqft=_dec(summary.plot_area_sqft) if plot_bearing else None,
-        floor="G" if summary.property_category in VILLA_FLOOR_G else summary.property_floor_no,
-        views=inspection.views_summary or "",
-        building=prop.building_name or "",
-        community=prop.community_name or "",
-        category=summary.property_category or "",
-        occupancy=inspection.occupancy or "",
-        upgraded=bool(inspection.upgraded),
-        valuation_date=fmt_date(valuation.valuation_date),
-        market_value=market_value,
-        rate_per_sqft=_dec(valuation.market_value_rate_per_sqft),
-        parkings=summary.no_of_parkings if summary.parking in PARKING_PRESENT else None,
-        rent_low=_dec(valuation.market_rent_low),
-        rent_high=_dec(valuation.market_rent_high),
-        land_value=_dec(valuation.land_cost),
-        replacement_cost=_dec(valuation.construction_cost),
-        comparables=[
-            (link.comparable.status, link.comparable.price_aed, link.comparable.price_per_sqft)
-            for link in job.job_comparables.select_related("comparable").filter(selected=True)
-        ],
-    )
+    facts = commentary_facts(job)
 
     valuer = person_block(job.registered_valuer)
     # The peer reviewer's sign-off is the second signature (they become the

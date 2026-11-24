@@ -220,6 +220,25 @@ class TestSendForReview:
         res = move(client_for(dan), ready_job, S.PEER_REVIEW)
         assert res.status_code == 422 and "someone other than" in " ".join(res.json()["blockers"])
 
+    def test_commentary_fills_from_the_lead_and_what_is_left_goes_back_to_the_valuer(self, ready_job, dan):
+        """Send for review fills the commentary's blanks the lead can answer
+        and keeps that even though the gate refuses: the valuer's blank is
+        theirs to write, and the reviewer never sees it."""
+        ready_job.valuation.valuation_commentary = (
+            "Brokers report offers of around AED xxxxx, with views of [the frontage only the valuer saw].")
+        ready_job.valuation.save()
+        res = move(client_for(dan), ready_job, S.PEER_REVIEW)
+        assert res.status_code == 422
+        assert "[the frontage only the valuer saw]" in " ".join(res.json()["blockers"])
+        saved = Job.objects.get(pk=ready_job.pk).valuation.valuation_commentary
+        assert "AED 725,000" in saved and "xxxxx" not in saved
+
+    def test_the_commentary_fill_endpoint_returns_what_is_left(self, ready_job, dan):
+        res = client_for(dan).post(f"/api/jobs/{ready_job.pk}/commentary/fill/",
+                                   {"text": "Valued around AED xxxxx; [a view]."}, format="json")
+        assert res.status_code == 200
+        assert res.json() == {"text": "Valued around AED 725,000; [a view].", "left": ["[a view]"]}
+
     def test_the_peer_reviewer_override_lets_them_review_their_own_work(self, ready_job, dan):
         dan.roles = [Role.VALUER, Role.PEER_REVIEW_OVERRIDE]
         dan.save()

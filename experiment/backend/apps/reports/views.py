@@ -25,6 +25,20 @@ class _JobReportView(APIView):
         return job
 
 
+class CommentaryFillView(_JobReportView):
+    """POST {"text"}: the commentary with the blanks this lead can answer
+    filled in, and those left. Nothing is saved: the form saves it."""
+
+    def post(self, request, pk):
+        from .autofill import filled
+
+        job = self._job(request, pk)
+        text = request.data.get("text") if isinstance(request.data, dict) else None
+        if not isinstance(text, str):
+            return Response({"code": "bad_request", "detail": "Send the commentary as `text`."}, status=400)
+        return Response(filled(job, text))
+
+
 def _describe(version: ReportVersion) -> dict:
     return {
         "id": version.id,
