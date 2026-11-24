@@ -1,2 +1,7 @@
 __MACOSX/
-.claude/
+# Local Claude Code state stays out of git; the shared agents, command and
+# scripts are committed so every worktree (and forked session) has them.
+.claude/*
+!.claude/agents/
+!.claude/commands/
+!.claude/scripts/
