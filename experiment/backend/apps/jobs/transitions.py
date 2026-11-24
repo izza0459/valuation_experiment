@@ -101,6 +101,15 @@ def review_ready(job) -> list[str]:
 
     blockers += media_blockers(job)
 
+    # Blanks the valuer must write before a reviewer sees the report (the
+    # commentary's xxxxx the lead can't answer, [choices] in library text).
+    # Checked here so they go back to the valuer, not to the reviewer.
+    from apps.reports.context import build_context, unfilled_blanks  # the reports app depends on this one
+
+    if blanks := unfilled_blanks(build_context(job, issued=False, with_map=False)):
+        blockers.append("Fill in the [blanks] in the report text: " + "; ".join(blanks[:5])
+                        + (" and more." if len(blanks) > 5 else "."))
+
     if not job.peer_reviewer_id:
         blockers.append("Assign a peer reviewer on the Check List.")
     elif (
@@ -291,6 +300,14 @@ def perform_transition(job_id: int, user, from_status: str, to_status: str, comm
     so it runs in a background task (apps.reports.tasks) rather than inside
     this request and its row lock. Without a worker it runs straight after."""
     comments = (comments or "").strip()
+
+    if to_status == JobStatus.PEER_REVIEW and from_status in PRE_REVIEW_STATUSES:
+        # Put what the lead can answer into the commentary first, saved in
+        # its own step so it stays even if the gate below refuses the move:
+        # the valuer then sees in the text exactly which blanks are theirs.
+        from apps.reports.autofill import fill_lead_commentary  # the reports app depends on this one
+
+        fill_lead_commentary(job_id, user)
 
     with acting_as(user), transaction.atomic():
         job = Job.objects.select_for_update().get(pk=job_id)

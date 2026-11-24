@@ -8,7 +8,9 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { useParams } from "next/navigation";
 import { Button, Icon, Input, Select, Textarea } from "@/design-system";
+import { ApiError, apiFetch } from "@/lib/api";
 import type { FieldDef } from "@/lib/fieldConfig";
 import type { Option, UserOption } from "@/lib/options";
 import { DatePicker } from "./DatePicker";
@@ -199,20 +201,66 @@ export function FieldInput({ field, value, onChange, options, users, readOnly, i
   }
 }
 
+/** The commentary's "Fill in from this lead": the server fills what the
+ * lead can answer (apps/reports/autofill); the form saves it as usual. */
+function CommentaryFill({ text, onFill }: { text: string; onFill?: (text: string) => void }) {
+  const params = useParams<{ id: string }>();
+  const [busy, setBusy] = useState(false);
+  const [left, setLeft] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const fill = async () => {
+    if (!params?.id || !onFill) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ text: string; left: string[] }>(`/api/jobs/${params.id}/commentary/fill/`, {
+        method: "POST", body: JSON.stringify({ text }),
+      });
+      if (res.text !== text) onFill(res.text);
+      setLeft(res.left);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Couldn't reach the server. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 6, display: "grid", gap: 6 }}>
+      <span>
+        The xxxxx and [blanks] fill in from the ticked comparables and this lead. They fill automatically
+        on Send for review; anything left is yours to write before it goes to the reviewer.
+      </span>
+      {onFill && params?.id && (
+        <div>
+          <Button size="sm" variant="soft" icon={<Icon name="sparkles" size={16} />} disabled={busy}
+            onClick={() => void fill()}>
+            {busy ? "Filling…" : "Fill in from this lead"}
+          </Button>
+        </div>
+      )}
+      {left && (
+        <span style={{ color: left.length ? "#8a5300" : "var(--text-muted)" }}>
+          {left.length
+            ? `Still to write: ${left.slice(0, 6).join(", ")}${left.length > 6 ? " …" : ""}`
+            : "Every blank is filled in."}
+        </span>
+      )}
+      {error && <span style={{ color: "var(--text-error)" }}>{error}</span>}
+    </div>
+  );
+}
+
 /** Blanks still to fill in ("[date]", "[client]"): the report can't be
  * issued while one is left (backend apps/reports/context.unfilled_blanks). */
 const BLANK = /\[[^[\]\n]{1,160}\]/g;
 
-function Blanks({ text, autoFill }: { text: string; autoFill?: boolean }) {
+function Blanks({ text, autoFill, onFill }: { text: string; autoFill?: boolean; onFill?: (text: string) => void }) {
   const blanks = [...new Set((text.match(BLANK) ?? []).filter((b) => b !== "[●]"))];
-  // The commentary templates: the report fills their xxxxx and [blanks] in.
+  // The commentary templates: their xxxxx and [blanks] fill in from this lead
+  // (the ticked comparables and its own fields), here on request and
+  // automatically on Send for review; what's left is the valuer's to write.
   if (autoFill && (blanks.length || text.includes("xxxxx"))) {
-    return (
-      <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 6 }}>
-        The xxxxx and [blanks] fill in from the ticked comparables and this job in the report. Preview the
-        report to see any left; those need writing here before sign-off.
-      </div>
-    );
+    return <CommentaryFill text={text} onFill={onFill} />;
   }
   if (blanks.length === 0) return null;
   return (
@@ -526,7 +574,7 @@ function LibraryField({
         <>
           <Textarea rows={str(value).length > 400 ? 8 : 4} value={str(value)} invalid={invalid}
             onChange={(e) => onChange(e.target.value)} />
-          <Blanks text={str(value)} autoFill={autoFill} />
+          <Blanks text={str(value)} autoFill={autoFill} onFill={(t) => onChange(t)} />
         </>
       )}
 
