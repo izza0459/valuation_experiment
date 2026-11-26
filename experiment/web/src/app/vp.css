@@ -1199,7 +1199,10 @@
   .jobcols > .sidecol {
     position: sticky;
     top: var(--side-top);
-    max-height: calc(100vh - var(--side-top) - 16px);
+    /* 56px = the page's bottom padding: a sticky column can't extend past the
+       bottom of its row, so any taller and it would be pushed up under the
+       top bar once the page is scrolled to the end. */
+    max-height: calc(100vh - var(--side-top) - 56px);
   }
   .jobcols > .stagecol {
     overflow-y: auto;
