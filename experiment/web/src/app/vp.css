@@ -1188,6 +1188,40 @@
   .jh-main { align-items: flex-start; }
 }
 
+/* Desktop: the workflow rail and the lead panel stay in view under the top
+   bar while the form scrolls. The rail scrolls inside itself if it is taller
+   than the window; in the right column the lead panel scrolls and the Mark as
+   lost / Reassign buttons stay pinned below it. (At 1100px and below the
+   columns stack; see above.) */
+@media (min-width: 1101px) {
+  .jobcols { --side-top: 72px; }
+  .jobcols > .stagecol,
+  .jobcols > .sidecol {
+    position: sticky;
+    top: var(--side-top);
+    /* 56px = the page's bottom padding: a sticky column can't extend past the
+       bottom of its row, so any taller and it would be pushed up under the
+       top bar once the page is scrolled to the end. */
+    max-height: calc(100vh - var(--side-top) - 56px);
+  }
+  .jobcols > .stagecol {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .jobcols > .sidecol { display: flex; flex-direction: column; gap: 10px; }
+  .jobcols > .sidecol > * { flex: none; }
+  .jobcols > .sidecol > .rightpanel {
+    /* RightPanel sets flex-shrink: 0 inline, so this needs !important to shrink. */
+    flex: 0 1 auto !important;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+}
+
 /* --- Jobs list (mockup, Nov 2026): compact pipeline strip, one toolbar row,
    a tighter table. --- */
 .card.pipeline { margin-bottom: 12px; padding: 10px 16px !important; background: rgba(255, 255, 255, 0.6); }
