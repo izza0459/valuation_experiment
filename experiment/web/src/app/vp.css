@@ -1188,13 +1188,13 @@
   .jh-main { align-items: flex-start; }
 }
 
-/* Desktop: the workflow rail and the lead panel stay in view under the top
-   bar while the form scrolls. The rail scrolls inside itself if it is taller
-   than the window; in the right column the lead panel scrolls and the Mark as
-   lost / Reassign buttons stay pinned below it. (At 1100px and below the
-   columns stack; see above.) */
+/* Desktop: the workflow rail and the lead panel stay in view under the pinned
+   lead header while the form scrolls. The rail scrolls inside itself if it is
+   taller than the window; in the right column the lead panel scrolls and the
+   Mark as lost / Reassign buttons stay pinned below it. (At 1100px and below
+   the columns stack; see above.) */
 @media (min-width: 1101px) {
-  .jobcols { --side-top: 72px; }
+  .jobcols { --side-top: calc(var(--topbar-h, 56px) + var(--jobpin-h, 150px)); }
   .jobcols > .stagecol,
   .jobcols > .sidecol {
     position: sticky;
@@ -1219,6 +1219,34 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
+  }
+}
+
+/* Desktop: the lead header and the stage bar stay pinned under the top bar.
+   JobDetailClient measures --topbar-h, --jobpin-h and --stagepin-h and sets
+   them on <html>; every offset here and above derives from them. Each pinned
+   element is a wrapper filled with the page colour, so nothing scrolling
+   underneath shows through the gaps or round the cards' corners. z-index:
+   under the top bar (20), the toast (40) and dialogs (50). */
+@media (min-width: 1101px) {
+  .jobpin {
+    position: sticky;
+    top: var(--topbar-h, 56px);
+    z-index: 18;
+    background: var(--surface-page);
+    margin-top: -10px;      /* reaches 10px above the card (main has 24px top padding) */
+    padding: 10px 0 14px;   /* the bottom padding is the old 14px gap under the card */
+  }
+  .jobpin > .jobhead { margin-bottom: 0; }
+  .stagepin {
+    position: sticky;
+    top: var(--side-top);
+    z-index: 17;
+    background: var(--surface-page);
+  }
+  /* Focus and scrollIntoView keep fields clear of the pinned bars. */
+  html:has(.jobpin) {
+    scroll-padding-top: calc(var(--topbar-h, 56px) + var(--jobpin-h, 150px) + var(--stagepin-h, 80px) + 12px);
   }
 }
 

@@ -22,7 +22,7 @@
  * required/visible rules, so there is one answer to "is this section done?".
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "@/lib/api";
 import { ReportFieldsDialog } from "@/components/vp/ReportFieldsDialog";
@@ -101,6 +101,33 @@ export function JobDetailClient({ id }: { id: string }) {
     const timer = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  // Desktop: the lead header and the stage bar stay pinned under the top bar
+  // (vp.css, "Pinned lead header"). Their heights vary (long titles wrap), so
+  // measure them and hand the numbers to CSS, which offsets the stage bar and
+  // the side columns from them.
+  const [pinEl, setPinEl] = useState<HTMLDivElement | null>(null);
+  const [stagePinEl, setStagePinEl] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!pinEl) return;
+    const root = document.documentElement;
+    const boxes: [string, HTMLElement | null][] = [
+      ["--topbar-h", document.querySelector<HTMLElement>(".topbar")],
+      ["--jobpin-h", pinEl],
+      ["--stagepin-h", stagePinEl],
+    ];
+    const measure = () => {
+      for (const [name, el] of boxes) {
+        if (el) root.style.setProperty(name, `${Math.ceil(el.getBoundingClientRect().height)}px`);
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const [, el] of boxes) if (el) observer.observe(el);
+    return () => {
+      observer.disconnect();
+      for (const [name] of boxes) root.style.removeProperty(name);
+    };
+  }, [pinEl, stagePinEl]);
   // The include-in-report step, and where to go once it is saved.
   const [reportStep, setReportStep] = useState<string | null>(null);
   const [losing, setLosing] = useState(false);
@@ -356,7 +383,8 @@ export function JobDetailClient({ id }: { id: string }) {
 
   return (
     <Shell>
-      {/* --- header: the job, then its stages ------------------------- */}
+      {/* --- header: the job, then its stages (pinned on desktop) ------ */}
+      <div className="jobpin" ref={setPinEl}>
       <div className="card jobhead">
         {/* Breadcrumb on the left; status, report preview and the team on the right. */}
         <div className="row jobtop" style={{ justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
@@ -417,6 +445,7 @@ export function JobDetailClient({ id }: { id: string }) {
             </div>
           </div>
         </div>
+      </div>
       </div>
 
       {notice && (
@@ -552,6 +581,7 @@ export function JobDetailClient({ id }: { id: string }) {
 
         <div className="maincol">
           {/* The stage and sub-stage being worked on, with its progress. */}
+          <div className="stagepin" ref={setStagePinEl}>
           <div className="card stagehead">
             <div className="row" style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
               <div style={{ minWidth: 0 }}>
@@ -580,6 +610,7 @@ export function JobDetailClient({ id }: { id: string }) {
               })()}
             </div>
             {isLocked && <LockedBanner job={job} jobId={id} />}
+          </div>
           </div>
 
           <div className="card">
