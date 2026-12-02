@@ -288,8 +288,8 @@ class JobReviseView(APIView):
 
 
 class JobReportFieldsView(APIView):
-    """POST {"excluded": ["valuation.departures", ...]}: the Preliminary Check
-    and Inspection fields to leave out of the report."""
+    """POST {"excluded": ["valuation.departures", ...]}: the Preliminary Check,
+    Inspection and Valuation fields to leave out of the report."""
 
     permission_classes = [IsAuthenticated, IsJobParticipantOrAdmin]
 
