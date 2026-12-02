@@ -31,7 +31,7 @@ type Props = {
   siblings?: Record<string, unknown>;
 };
 
-/** Storeys of a villa (backend apps/jobs/constants.STOREYS). */
+/** Storeys of a villa, townhouse, duplex or custom villa (backend apps/jobs/constants.STOREYS). */
 const STOREYS: [string, string][] = [
   ["basement", "Basement"], ["ground", "Ground floor"], ["first", "First floor"], ["second", "Second floor"],
   ["third", "Third floor"], ["fourth", "Fourth floor"], ["fifth", "Fifth floor"],

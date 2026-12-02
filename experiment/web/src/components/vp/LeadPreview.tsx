@@ -44,8 +44,8 @@ export function LeadPreview({ jobId, onClose, onStep }: {
   }, [onClose, onStep, reassigning]);
 
   const summary = (job?.summary ?? {}) as { type_of_property?: string; property_category?: string; no_of_bedrooms?: number | null };
-  const bua = (job?.tabs.summary?.values?.bua_sqm ?? null) as string | null;
-  const buaSqft = job?.tabs.summary?.computed?.bua_sqft as string | number | undefined;
+  const bua = (job?.tabs.valuation?.values?.bua_sqm ?? null) as string | null;
+  const buaSqft = job?.tabs.valuation?.computed?.bua_sqft as string | number | undefined;
   const value = (job?.valuation as { market_value?: string | null } | null)?.market_value;
   const people = (job?.assignees ?? []) as { id: number; name: string; roles: string[] }[];
   const open = (job?.suggestions ?? []).filter((s) => s.status === "open").length;
