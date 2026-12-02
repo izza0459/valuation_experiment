@@ -371,6 +371,12 @@ export function JobDetailClient({ id }: { id: string }) {
     setOpenStages((open) => (shown ? open.filter((s) => s !== stage) : [...open, stage]));
     setClosedStages((closed) => (shown ? [...closed, stage] : closed.filter((s) => s !== stage)));
   };
+  // The stages with sub-stages to show or hide, for Expand all / Collapse all.
+  const foldable = NAV.map((s) => s.key).filter((k) => navPages.filter((p) => p.stage === k).length > 1);
+  const allOpen = foldable.every((k) => shownStages.has(k));
+  const allClosed = foldable.every((k) => !shownStages.has(k));
+  const expandAll = () => { setOpenStages(foldable); setClosedStages([]); };
+  const collapseAll = () => { setOpenStages([]); setClosedStages(foldable); };
   /** A stage's progress: the average of its sub-stages with a form. */
   const stagePct = (stage: NavStage) => {
     const tabbed = navPages.filter((p) => p.stage === stage && p.tab);
@@ -379,8 +385,9 @@ export function JobDetailClient({ id }: { id: string }) {
   };
   // The lead card shows beside every stage but Send to bank, which needs the width.
   const showPanel = current.stage !== "send";
-  // On desktop the lead card can be hidden (remembered per browser), and its
-  // Mark as lost / Reassign buttons then move into the header, as on Send to bank.
+  // On desktop the lead card can be hidden (remembered per browser); its
+  // Mark as lost / Reassign buttons hide with it. Only on Send to bank, which
+  // has no lead card, do they sit in the header.
   const canHidePanel = showPanel && desktop;
   const panelOnScreen = showPanel && !(canHidePanel && panelHidden);
   const hidePanel = () => { focusAfterToggle.current = "lead-panel-show"; setPanelHidden(true); };
@@ -449,13 +456,13 @@ export function JobDetailClient({ id }: { id: string }) {
           <div className="row jobmeta" style={{ gap: 12, flexShrink: 0 }}>
             {!isLocked && current.stage !== "review" && current.stage !== "send" && <ReportActions jobId={id} />}
             <span className="jh-status"><span />{job.status_label as string}</span>
-            {job.can_mark_lost && !panelOnScreen && (
+            {job.can_mark_lost && !showPanel && (
               <button type="button" className="lost-btn sm" onClick={() => setLosing(true)} aria-label="Mark as lost">
                 <Icon name="circle-x" size={16} />
                 <span className="hide-app">Mark as lost</span>
               </button>
             )}
-            {job.can_reassign && !panelOnScreen && (
+            {job.can_reassign && !showPanel && (
               <Button variant="outline" size="sm" icon={<Icon name="user-round-pen" size={16} />} onClick={() => setReassigning(true)}
                 aria-label="Reassign lead">
                 <span className="hide-app">Reassign</span>
@@ -574,6 +581,12 @@ export function JobDetailClient({ id }: { id: string }) {
                 </div>
                 <div className="sc-overall-sub">{finished} of {NAV.length} stages finalised</div>
                 <span className="sc-bar"><span style={{ width: `${overall}%` }} /></span>
+                {foldable.length > 0 && (
+                  <div className="sc-toggles">
+                    <button type="button" className="sc-toggle" onClick={expandAll} disabled={allOpen}>Expand all</button>
+                    <button type="button" className="sc-toggle" onClick={collapseAll} disabled={allClosed}>Collapse all</button>
+                  </div>
+                )}
               </div>
             );
           })()}

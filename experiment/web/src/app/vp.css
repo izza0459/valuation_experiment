@@ -1101,6 +1101,11 @@
 .sc-eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-secondary); }
 .sc-overall-sub { color: var(--text-muted); margin-bottom: 2px; }
 .sc-overall .sc-bar > span { background: var(--accent); }
+.sc-toggles { display: flex; justify-content: flex-end; gap: 14px; margin-top: 6px; }
+.sc-toggle { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; font-weight: 600;
+  color: var(--accent); cursor: pointer; }
+.sc-toggle:hover:not(:disabled) { text-decoration: underline; }
+.sc-toggle:disabled { color: var(--text-muted); opacity: 0.6; cursor: default; }
 .sc-line-wrap { display: grid; }
 .sc-stage { position: relative; padding-bottom: 8px; }
 .sc-line { position: absolute; left: 17px; top: 40px; bottom: -2px; width: 2px; background: var(--border-subtle); }
