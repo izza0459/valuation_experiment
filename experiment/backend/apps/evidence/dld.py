@@ -232,7 +232,7 @@ def defaults_for(job) -> dict:
     """The search a job starts from: its community and building, type,
     bedrooms, BUA ±20%, the last 12 months, ready or off-plan by status."""
     summary, prop, location = job.summary, job.property, job.location
-    bua = summary.bua_sqft
+    bua = job.valuation.bua_sqft
     return {
         "community": prop.community_name or "",
         "building": prop.building_name or "",

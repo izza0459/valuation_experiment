@@ -19,6 +19,13 @@ def find_field(tab_key, field_key):
     return next(f for f in get_tab(tab_key)["fields"] if f["key"] == field_key)
 
 
+MOVED = [
+    "interest_valued", "lease_expiry", "acquisition_method", "market_commentary", "ground_elevation",
+    "bua_sqm", "bua_sqft", "bua_source", "plot_area_sqm", "plot_area_sqft", "plot_area_source",
+    "disclosure", "capacity_of_valuer", "departures",
+]
+
+
 class TestStructure:
     def test_tabs_match_the_spec(self):
         assert [tab["key"] for tab in serialize_config()] == [
@@ -26,6 +33,15 @@ class TestStructure:
             "location", "valuation", "documents", "evidence", "review",
         ]
         assert [tab["order"] for tab in TABS] == sorted(tab["order"] for tab in TABS)
+
+    def test_the_preliminary_check_fields_sit_at_the_top_of_valuation(self):
+        keys = [f["key"] for f in get_tab("valuation")["fields"]]
+        assert keys[:len(MOVED) + 1] == [*MOVED, "valuation_date"]
+        assert not set(MOVED) & {f["key"] for f in get_tab("summary")["fields"]}
+
+    def test_lease_expiry_follows_interest_valued_on_the_valuation_tab(self):
+        assert find_field("valuation", "lease_expiry")["visible_if"] == {
+            "field": "valuation.interest_valued", "op": "eq", "value": "international_long_leasehold"}
 
     def test_every_tab_belongs_to_a_stage(self):
         from apps.jobs.field_config import STAGES
@@ -68,13 +84,13 @@ class TestConditionalRules:
         "tab_key,field_key",
         [
             ("checklist", "satellite_measurement"),
-            ("summary", "plot_area_sqm"),
+            ("valuation", "plot_area_sqm"),
             ("inspection", "accommodation_by_storey"),
             ("inspection", "rear_views"),
             # Regression: these two were left always-visible, so an apartment
             # showed a plot-area source and a calculated plot sqft.
-            ("summary", "plot_area_sqft"),
-            ("summary", "plot_area_source"),
+            ("valuation", "plot_area_sqft"),
+            ("valuation", "plot_area_source"),
             ("valuation", "reinstatement_value"),
         ],
     )

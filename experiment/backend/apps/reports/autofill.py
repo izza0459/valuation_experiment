@@ -13,8 +13,7 @@ from . import commentary
 from .context import commentary_facts
 
 # The commentary fields that take a template: (tab, field).
-COMMENTARY_FIELDS = {"valuation_commentary": "valuation", "market_commentary": "summary"}
-_TAB_ROW = {"valuation": "valuation", "summary": "summary"}
+COMMENTARY_FIELDS = ("valuation_commentary", "market_commentary")
 
 
 def filled(job, text: str) -> dict:
@@ -28,17 +27,17 @@ def fill_lead_commentary(job_id: int, user) -> list[str]:
     save path (validated, versioned, audited). Returns the fields it changed.
     Quietly does nothing it isn't allowed to do: the gate still reports."""
     job = Job.objects.get(pk=job_id)
-    changed = []
-    for field_key, tab_key in COMMENTARY_FIELDS.items():
-        current = getattr(getattr(job, _TAB_ROW[tab_key]), field_key) or ""
+    updates = {}
+    for field_key in COMMENTARY_FIELDS:
+        current = getattr(job.valuation, field_key) or ""
         new = filled(job, current)["text"]
-        if not current or new == current:
-            continue
-        version = JobTabVersion.objects.filter(job=job, tab_key=tab_key).values_list("version", flat=True).first() or 0
-        try:
-            patch_tab(job.pk, tab_key, user, {field_key: new}, base_version=version)
-        except TabError:
-            continue
-        changed.append(field_key)
-        job = Job.objects.get(pk=job_id)
-    return changed
+        if current and new != current:
+            updates[field_key] = new
+    if not updates:
+        return []
+    version = JobTabVersion.objects.filter(job=job, tab_key="valuation").values_list("version", flat=True).first() or 0
+    try:
+        patch_tab(job.pk, "valuation", user, updates, base_version=version)
+    except TabError:
+        return []
+    return list(updates)

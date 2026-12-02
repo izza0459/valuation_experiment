@@ -35,8 +35,8 @@ class TestRanges:
         ("location", "built_about", "1850"),
         ("summary", "no_of_bedrooms", "21"),
         ("summary", "no_of_parkings", "-1"),
-        ("summary", "ground_elevation", "900"),
-        ("summary", "bua_sqm", "0"),
+        ("valuation", "ground_elevation", "900"),
+        ("valuation", "bua_sqm", "0"),
     ])
     def test_refused(self, job, dan, tab, key, value):
         assert key in errors(patch(client_for(dan), job, tab, {key: value}))

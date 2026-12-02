@@ -76,8 +76,9 @@ def job(dan):
     )
     j.summary.property_category = "apartment"
     j.summary.no_of_bedrooms = 1
-    j.summary.bua_sqft = Decimal("850")
     j.summary.save()
+    j.valuation.bua_sqft = Decimal("850")
+    j.valuation.save()
     return Job.objects.get(pk=j.pk)
 
 

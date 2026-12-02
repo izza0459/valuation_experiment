@@ -80,8 +80,8 @@ def job():
     )
     j.summary.property_category = "villa"
     j.summary.no_of_bedrooms = 3
-    j.summary.bua_sqft = "3217.01"
     j.summary.save()
+    j.valuation.bua_sqft = "3217.01"
     j.valuation.market_value = "3200000"
     j.valuation.valuation_date = datetime.date(2026, 11, 5)
     j.valuation.valuation_commentary = TEMPLATES["Villas/Townhouses"]

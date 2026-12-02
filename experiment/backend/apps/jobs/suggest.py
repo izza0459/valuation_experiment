@@ -112,7 +112,7 @@ def apply(job, saved_tab: str, cleaned: dict) -> None:
         # The commentary for the property type (QA #16): filled in when the box
         # is empty, or still holds another type's library wording unedited.
         boxes = (("valuation", valuation, "valuation_commentary", "valuation_commentary"),
-                 ("summary", job.summary, "market_commentary", "market_commentary"))
+                 ("valuation", valuation, "market_commentary", "market_commentary"))
         for tab_key, target, field, library in boxes:
             current = (getattr(target, field) or "").strip()
             text = _tagged_text(library, category)

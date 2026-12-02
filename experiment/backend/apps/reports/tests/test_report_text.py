@@ -111,7 +111,7 @@ class TestTicked:
         assert job.location.property_condition == "Own wording."
 
     def test_a_granted_title_ticks_the_special_assumption(self, job, dan):
-        patch(client_for(dan), job, "summary", {"interest_valued": "gcc_freehold_granted"})
+        patch(client_for(dan), job, "valuation", {"interest_valued": "gcc_freehold_granted"})
         job = Job.objects.get(pk=job.pk)
         assert job.summary.has_special_assumptions
         assert [e["title"] for e in job.summary.special_assumptions] == ["Granted"]
