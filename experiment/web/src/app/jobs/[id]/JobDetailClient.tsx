@@ -128,17 +128,26 @@ export function JobDetailClient({ id }: { id: string }) {
       for (const [name] of boxes) root.style.removeProperty(name);
     };
   }, [pinEl, stagePinEl]);
-  // The workflow rail is pinned under the lead header and never scrolls inside
-  // itself. If it is taller than the space below the header (short windows),
-  // drop the pin so it scrolls with the page: .stagecol--tall (vp.css).
+  // The workflow rail always stays pinned under the lead header (desktop). If
+  // it is taller than the space below the header (short windows), it first
+  // goes compact (.stagecol--compact: no names under the stages, smaller dots,
+  // tighter spacing); only if it still doesn't fit does it scroll inside
+  // itself (.stagecol--scroll, capped at --rail-max). See vp.css.
   const [railEl, setRailEl] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!railEl) return;
+    const desktop = window.matchMedia("(min-width: 1101px)");
     const fit = () => {
+      railEl.classList.remove("stagecol--compact", "stagecol--scroll");
+      if (!desktop.matches) return;
       const root = document.documentElement;
       const sideTop = (parseFloat(root.style.getPropertyValue("--topbar-h")) || 56)
         + (parseFloat(root.style.getPropertyValue("--jobpin-h")) || 150);
-      railEl.classList.toggle("stagecol--tall", railEl.offsetHeight > window.innerHeight - sideTop - 16);
+      const room = window.innerHeight - sideTop - 16;
+      railEl.style.setProperty("--rail-max", `${Math.max(room, 200)}px`);
+      if (railEl.offsetHeight <= room) return;
+      railEl.classList.add("stagecol--compact");
+      if (railEl.offsetHeight > room) railEl.classList.add("stagecol--scroll");
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -148,7 +157,8 @@ export function JobDetailClient({ id }: { id: string }) {
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", fit);
-      railEl.classList.remove("stagecol--tall");
+      railEl.classList.remove("stagecol--compact", "stagecol--scroll");
+      railEl.style.removeProperty("--rail-max");
     };
   }, [railEl, pinEl]);
   // The include-in-report step, and where to go once it is saved.

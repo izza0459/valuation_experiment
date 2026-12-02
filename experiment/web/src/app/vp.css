@@ -1189,11 +1189,13 @@
 }
 
 /* Desktop: the workflow rail and the lead panel stay in view under the pinned
-   lead header while the form scrolls. The rail never scrolls inside itself: if
-   it is taller than the space below the pinned header, JobDetailClient adds
-   .stagecol--tall and it scrolls with the page instead; in the right column the lead panel scrolls and the
-   Mark as lost / Reassign buttons stay pinned below it. (At 1100px and below
-   the columns stack; see above.) */
+   lead header while the form scrolls. The rail always stays pinned: if it is
+   taller than the space below the pinned header, JobDetailClient adds
+   .stagecol--compact (no names under the stages, smaller dots, tighter
+   spacing), and only if it still doesn't fit, .stagecol--scroll (it scrolls
+   inside itself, capped at --rail-max). In the right column the lead panel
+   scrolls and the Mark as lost / Reassign buttons stay pinned below it.
+   (At 1100px and below the columns stack; see above.) */
 @media (min-width: 1101px) {
   .jobcols { --side-top: calc(var(--topbar-h, 56px) + var(--jobpin-h, 150px)); }
   .jobcols > .stagecol,
@@ -1209,7 +1211,22 @@
   }
   /* The rail has no max-height or scrollbar: it shows every stage in full. */
   .jobcols > .stagecol { max-height: none; }
-  .jobcols > .stagecol.stagecol--tall { position: static; }
+  .jobcols > .stagecol.stagecol--compact { gap: 8px; padding: 12px 14px !important; }
+  .stagecol--compact .sc-owner,
+  .stagecol--compact .sc-overall-sub { display: none; }
+  .stagecol--compact .sc-overall { padding-bottom: 8px; }
+  .stagecol--compact .sc-stage { padding-bottom: 6px; }
+  .stagecol--compact .sc-dot { width: 28px; height: 28px; border-radius: 14px; font-size: 12px; }
+  .stagecol--compact .sc-line { left: 13px; top: 31px; }
+  .stagecol--compact .sc-text { padding-top: 1px; }
+  .stagecol--compact .sc-subs { margin: 2px 0 0 36px; }
+  .stagecol--compact .sc-sub { padding: 3px 8px; }
+  .jobcols > .stagecol.stagecol--scroll {
+    max-height: var(--rail-max, 60vh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
   .jobcols > .sidecol { display: flex; flex-direction: column; gap: 10px; }
   .jobcols > .sidecol > * { flex: none; }
   .jobcols > .sidecol > .rightpanel {
