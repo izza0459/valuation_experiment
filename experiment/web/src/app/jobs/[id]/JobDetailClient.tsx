@@ -128,6 +128,29 @@ export function JobDetailClient({ id }: { id: string }) {
       for (const [name] of boxes) root.style.removeProperty(name);
     };
   }, [pinEl, stagePinEl]);
+  // The workflow rail is pinned under the lead header and never scrolls inside
+  // itself. If it is taller than the space below the header (short windows),
+  // drop the pin so it scrolls with the page: .stagecol--tall (vp.css).
+  const [railEl, setRailEl] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!railEl) return;
+    const fit = () => {
+      const root = document.documentElement;
+      const sideTop = (parseFloat(root.style.getPropertyValue("--topbar-h")) || 56)
+        + (parseFloat(root.style.getPropertyValue("--jobpin-h")) || 150);
+      railEl.classList.toggle("stagecol--tall", railEl.offsetHeight > window.innerHeight - sideTop - 16);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(railEl);
+    if (pinEl) observer.observe(pinEl);
+    window.addEventListener("resize", fit);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+      railEl.classList.remove("stagecol--tall");
+    };
+  }, [railEl, pinEl]);
   // The include-in-report step, and where to go once it is saved.
   const [reportStep, setReportStep] = useState<string | null>(null);
   const [losing, setLosing] = useState(false);
@@ -499,7 +522,7 @@ export function JobDetailClient({ id }: { id: string }) {
       {/* --- body + right panel -------------------------------------- */}
       <div className="jobcols" style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
         {/* --- the stages down the left, each opening onto its sub-stages --- */}
-        <nav aria-label="Stages" className="card stagecol">
+        <nav aria-label="Stages" className="card stagecol" ref={setRailEl}>
           {/* Overall progress: how many of the stages are finished. */}
           {(() => {
             const finished = NAV.filter((s) => stageDone(s.key, job, pages)).length;
