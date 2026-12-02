@@ -1203,7 +1203,7 @@
    taller than the space below the pinned header, JobDetailClient adds
    .stagecol--compact (no names under the stages, smaller dots, tighter
    spacing), and only if it still doesn't fit, .stagecol--long (full height,
-   scrolling with the page; it never scrolls inside itself). In the right column the lead panel
+   pinned at its bottom going down and its top going up; never scrolling inside). In the right column the lead panel
    scrolls and the Mark as lost / Reassign buttons stay pinned below it.
    (At 1100px and below the columns stack; see above.) */
 @media (min-width: 1101px) {
@@ -1231,8 +1231,11 @@
   .stagecol--compact .sc-text { padding-top: 1px; }
   .stagecol--compact .sc-subs { margin: 2px 0 0 36px; }
   .stagecol--compact .sc-sub { padding: 3px 8px; }
-  /* Too tall even when compact: full height, scrolling with the page (never inside itself). */
-  .jobcols > .stagecol.stagecol--long { position: static; }
+  /* Too tall even when compact: full height, never scrolling inside itself.
+     It stays sticky, and JobDetailClient moves its pinned position with the
+     scroll (--rail-top) so it pins at its bottom going down and at its top
+     going up. */
+  .jobcols > .stagecol.stagecol--long { top: var(--rail-top, var(--side-top)); }
   .jobcols > .sidecol { display: flex; flex-direction: column; gap: 10px; }
   .jobcols > .sidecol > * { flex: none; }
   .jobcols > .sidecol > .rightpanel {
