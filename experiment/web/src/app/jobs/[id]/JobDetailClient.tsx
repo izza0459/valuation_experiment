@@ -22,7 +22,7 @@
  * required/visible rules, so there is one answer to "is this section done?".
  */
 
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "@/lib/api";
 import { ReportFieldsDialog } from "@/components/vp/ReportFieldsDialog";
@@ -46,6 +46,7 @@ import { useFieldConfig, type TabDef } from "@/lib/fieldConfig";
 import { buildTabValues, useJob, type CallAttempt, type JobDetail } from "@/lib/jobs";
 import { formatDateTime } from "@/components/vp/format";
 import { useMe } from "@/lib/auth";
+import { useIsDesktop, useLeadPanelHidden } from "@/lib/useLeadPanel";
 
 type NavStage = "setup" | "scheduling" | "inspection" | "valuation" | "review" | "send";
 
@@ -165,6 +166,16 @@ export function JobDetailClient({ id }: { id: string }) {
   const [reportStep, setReportStep] = useState<string | null>(null);
   const [losing, setLosing] = useState(false);
   const [reassigning, setReassigning] = useState(false);
+  const desktop = useIsDesktop();
+  const [panelHidden, setPanelHidden] = useLeadPanelHidden();
+  // The id to focus once the lead panel is hidden or shown again.
+  const focusAfterToggle = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focusAfterToggle.current;
+    if (!id) return;
+    focusAfterToggle.current = null;
+    document.getElementById(id)?.focus();
+  }, [panelHidden]);
   // The stage's open sections; null until the user opens or closes one, when
   // the section the stage opened on is the open one.
   const [openStages, setOpenStages] = useState<NavStage[]>([]);
@@ -368,6 +379,12 @@ export function JobDetailClient({ id }: { id: string }) {
   };
   // The lead card shows beside every stage but Send to bank, which needs the width.
   const showPanel = current.stage !== "send";
+  // On desktop the lead card can be hidden (remembered per browser), and its
+  // Mark as lost / Reassign buttons then move into the header, as on Send to bank.
+  const canHidePanel = showPanel && desktop;
+  const panelOnScreen = showPanel && !(canHidePanel && panelHidden);
+  const hidePanel = () => { focusAfterToggle.current = "lead-panel-show"; setPanelHidden(true); };
+  const showPanelAgain = () => { focusAfterToggle.current = "lead-panel-hide"; setPanelHidden(false); };
 
   /** One section's form (or Evidence's table), as it was shown on its own. */
   const sectionBody = (page: Page) => {
@@ -432,11 +449,23 @@ export function JobDetailClient({ id }: { id: string }) {
           <div className="row jobmeta" style={{ gap: 12, flexShrink: 0 }}>
             {!isLocked && current.stage !== "review" && current.stage !== "send" && <ReportActions jobId={id} />}
             <span className="jh-status"><span />{job.status_label as string}</span>
-            {job.can_mark_lost && !showPanel && (
+            {job.can_mark_lost && !panelOnScreen && (
               <button type="button" className="lost-btn sm" onClick={() => setLosing(true)} aria-label="Mark as lost">
                 <Icon name="circle-x" size={16} />
                 <span className="hide-app">Mark as lost</span>
               </button>
+            )}
+            {job.can_reassign && !panelOnScreen && (
+              <Button variant="outline" size="sm" icon={<Icon name="user-round-pen" size={16} />} onClick={() => setReassigning(true)}
+                aria-label="Reassign lead">
+                <span className="hide-app">Reassign</span>
+              </Button>
+            )}
+            {canHidePanel && panelHidden && (
+              <Button id="lead-panel-show" variant="outline" size="sm" icon={<Icon name="panel-right-open" size={16} />}
+                onClick={showPanelAgain} aria-label="Show lead panel" aria-expanded={false} title="Show lead panel">
+                Lead panel
+              </Button>
             )}
             <div className="row" style={{ gap: 0 }}>
               {assignees.map((person, i) => (
@@ -692,10 +721,11 @@ export function JobDetailClient({ id }: { id: string }) {
           </div>
         </div>
         {/* The lead card beside the data-entry stages, with Mark as lost under
-            it (Review and Send to bank need the full width). */}
-        {showPanel && (
+            it (Review and Send to bank need the full width). On desktop it can
+            be hidden, when the centre takes the width. */}
+        {panelOnScreen && (
           <div className="sidecol">
-            <RightPanel jobId={id} />
+            <RightPanel jobId={id} onHide={canHidePanel ? hidePanel : undefined} />
             {job.can_mark_lost && (
               <button type="button" className="lost-btn" onClick={() => setLosing(true)}>
                 <Icon name="circle-x" size={16} />

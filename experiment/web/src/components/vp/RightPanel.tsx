@@ -5,7 +5,8 @@
  * glance, with the latest AVM), Activity (everything that happened to it,
  * newest first: stage moves, review comments, calls, sends and edits) and
  * Documents (what came with the instruction, and any added since, to read
- * without leaving the page).
+ * without leaving the page). On desktop a button at the end of the tab strip
+ * hides the whole card.
  */
 
 import { useState } from "react";
@@ -38,12 +39,21 @@ type ActivityItem = {
   at: string;
 };
 
-export function RightPanel({ jobId }: { jobId: string }) {
+export function RightPanel({ jobId, onHide }: { jobId: string; onHide?: () => void }) {
   const [sub, setSub] = useState("Overview");
   return (
-    <aside className="rightpanel" style={{ width: 340, flexShrink: 0, alignSelf: "flex-start" }}>
+    <aside id="lead-panel" className="rightpanel" style={{ width: 340, flexShrink: 0, alignSelf: "flex-start" }}>
       <div className="card" style={{ padding: 0, overflow: "hidden" }}>
-        <Tabs size="sm" items={["Overview", "Activity", "Documents"]} active={sub} onChange={setSub} style={{ gap: 22, padding: "0 18px", overflowY: "hidden", scrollbarWidth: "none" }} />
+        <div className="rp-tabs">
+          <Tabs size="sm" items={["Overview", "Activity", "Documents"]} active={sub} onChange={setSub}
+            style={{ gap: 22, padding: "0 18px", overflowY: "hidden", scrollbarWidth: "none", borderBottom: "none", flex: 1, minWidth: 0 }} />
+          {onHide && (
+            <button type="button" id="lead-panel-hide" className="rp-hide" aria-label="Hide lead panel" title="Hide lead panel"
+              aria-expanded={true} aria-controls="lead-panel" onClick={onHide}>
+              <Icon name="panel-right-close" size={16} />
+            </button>
+          )}
+        </div>
         <div style={{ padding: 18 }}>
           {sub === "Overview" ? <Overview jobId={jobId} /> : sub === "Activity" ? <Activity jobId={jobId} />
             : <Documents jobId={jobId} />}
