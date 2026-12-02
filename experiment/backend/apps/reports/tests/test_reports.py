@@ -175,6 +175,32 @@ class TestContent:
         job.inspection.save()
         assert rows(build_context(Job.objects.get(pk=job.pk)), "property_details")["Total no. of floors"] == "G"
 
+    @pytest.mark.parametrize("category", ["duplex", "custom_villa"])
+    def test_a_duplex_or_custom_villa_prints_storey_by_storey_in_the_villa_style(self, job, category):
+        job.summary.property_category = category
+        job.summary.save()
+        job.inspection.floors_above_ground = 2
+        job.inspection.accommodation_by_storey = {"ground": ["kitchen"], "first": ["bedroom"]}
+        job.inspection.save()
+        ctx = build_context(Job.objects.get(pk=job.pk))
+        assert [r["floor"] for r in ctx["accommodation"]] == ["Ground floor", "First floor"]
+        details = rows(ctx, "property_details")
+        assert (details["Floor"], details["Total no. of floors"]) == ("G", "G+1")
+
+    def test_mortgage_type_prints_for_mortgage_work_only(self, job):
+        job.purpose, job.mortgage_type = "mortgage_security", "new"
+        job.save()
+        job = Job.objects.get(pk=job.pk)
+        assert rows(build_context(job), "valuation_summary")["Mortgage type"] == "New"
+        assert "AED 725,000" in render_html(choose_template(job), build_context(job))  # it still renders
+        job.report_exclusions = ["instructions.mortgage_type"]
+        job.save()
+        assert "Mortgage type" not in rows(build_context(Job.objects.get(pk=job.pk)), "valuation_summary")
+        job.report_exclusions = []
+        job.purpose = "audit_purpose"  # the value stays stored, but it is not mortgage work
+        job.save()
+        assert "Mortgage type" not in rows(build_context(Job.objects.get(pk=job.pk)), "valuation_summary")
+
     @pytest.mark.parametrize("occupancy, line", [
         ("tenanted", "The property is tenanted at the time of inspection."),
         ("owner_occupied", "The property is owner occupied at the time of inspection."),

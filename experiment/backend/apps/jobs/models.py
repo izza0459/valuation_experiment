@@ -205,6 +205,8 @@ class Job(SoftDeleteModel):
 
     # Refs & dates (Tab 2)
     bank_reference_no = models.CharField(max_length=100, blank=True)
+    # New / Re-Finance (`mortgage_type` presets); mortgage work only.
+    mortgage_type = models.CharField(max_length=20, blank=True, default="")
     bayut_internal_reference_no = models.CharField(max_length=50, unique=True, editable=False)
     date_time_request_received = models.DateTimeField(null=True, blank=True)
     date_of_instruction = models.DateField(null=True, blank=True)

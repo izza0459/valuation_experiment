@@ -28,6 +28,7 @@ PRESETS = {
     "purpose": [o("Mortgage Security"), o("Audit Purpose"), o("Internal Purpose")],
     "parking": [o("Yes"), o("No"), o("Assumed")],
     "coi_check": [o("Yes"), o("No")],
+    "mortgage_type": [o("New"), o("Re-Finance", "refinance")],
     # Why a lead was lost (admin-editable like any dropdown).
     "lost_reason": [
         o("Client cancelled"), o("Fee not agreed"), o("Went to another valuer"), o("Duplicate instruction"),

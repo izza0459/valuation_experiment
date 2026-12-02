@@ -257,6 +257,22 @@ class TestValidation:
         assert "Not one of" in errors["interest_valued"]
         assert patch(client, job, "summary", {"interest_valued": "gcc_freehold"}).status_code == 200
 
+    def test_mortgage_type_is_stored_on_the_job_and_must_be_an_option(self, job, dan, presets):
+        client = client_for(dan)
+        errors = self.errors(client, job, "instructions", {"mortgage_type": "lease"})
+        assert errors["mortgage_type"] == "Not one of the available options."
+        assert patch(client, job, "instructions", {"mortgage_type": "refinance"}).status_code == 200
+        assert Job.objects.get(pk=job.pk).mortgage_type == "refinance"
+
+    @pytest.mark.parametrize("category", ["duplex", "custom_villa"])
+    def test_storeys_save_for_duplexes_and_custom_villas(self, job, dan, presets, category):
+        job.summary.property_category = category
+        job.summary.save()
+        storeys = {"ground": ["kitchen"], "first": ["bedroom"]}
+        res = patch(client_for(dan), job, "inspection", {"floors_above_ground": 2, "accommodation_by_storey": storeys})
+        assert res.status_code == 200, res.json()
+        assert Job.objects.get(pk=job.pk).inspection.accommodation_by_storey == storeys
+
     def test_multiselects_must_be_available_options(self, job, dan, presets):
         errors = self.errors(client_for(dan), job, "inspection", {"flooring": ["marble", "lava"]})
         assert "lava" in errors["flooring"]

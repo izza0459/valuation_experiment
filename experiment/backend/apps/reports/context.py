@@ -42,7 +42,7 @@ from .maps import location_map_key
 NOT_APPLICABLE = "Not Applicable"
 EMPTY = "—"
 # Their floor prints as G (QA #19).
-VILLA_FLOOR_G = ("villa", "custom_villa", "townhouse")
+VILLA_FLOOR_G = ("villa", "custom_villa", "townhouse", "duplex")
 
 # Cited in every report (CLAUDE.md §2).
 STANDARDS = (
@@ -543,7 +543,7 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
     ] if plot_bearing and by_storey else []
 
     # One row per floor: the ground floor (or the unit, named by its floor),
-    # then a villa's or townhouse's first floor.
+    # then the first floor of a villa, custom villa, townhouse or duplex.
     accommodation = storey_rows + _rows(
         {"floor": labels("inspection", "occupancy_title", inspection.occupancy_title)
                   or ("Ground floor" if plot_bearing else ""),
@@ -600,6 +600,8 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
 
     valuation_summary = _rows(
         _row("Purpose of valuation", labels("instructions", "purpose", job.purpose)),
+        row("Mortgage type", labels("instructions", "mortgage_type", job.mortgage_type), "instructions.mortgage_type")
+        if job.purpose == "mortgage_security" else None,
         _row("Valuation approach", approach),
         _row("Basis of value", labels("valuation", "basis_of_valuation", valuation.basis_of_valuation)),
         _row("Standards", STANDARDS),

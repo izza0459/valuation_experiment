@@ -72,6 +72,8 @@ TABS = [
                   visible_if=MORTGAGE),
             field("bank_reference_no", "Bank Reference No.", "text", visible_if=MORTGAGE,
                   help_text="Filled in from the bank's code when the bank is picked; edit if needed."),
+            field("mortgage_type", "Mortgage Type", "select", options_key="mortgage_type", visible_if=MORTGAGE,
+                  help_text="Whether the mortgage is for a new purchase or a refinance."),
             field("client_name", "Organisation / Client name", "text", required=True,
                   visible_if={"field": "instructions.purpose", "op": "in", "value": NON_BANK_PURPOSES}),
             field("billing_address", "Billing address", "textarea",
@@ -162,7 +164,7 @@ TABS = [
             field("dewa_photo", "DEWA Photo", "boolean", default=False),
             field("newly_handed_over", "Newly Handed Over", "boolean", default=False),
             field("satellite_measurement", "Satellite Imagery", "boolean", visible_if=PLOT_BEARING,
-                  help_text="Cross-check applicable to villas/townhouses only."),
+                  help_text="Cross-check applicable to villas, townhouses, duplexes and custom villas only."),
         ],
     },
     {
@@ -243,7 +245,7 @@ TABS = [
             field("occupancy_title", "Occupancy Title (floor)", "select", options_key="occupancy_title"),
             field("accommodation_details", "Accommodation", "multiselect",
                   options_key="accommodation_room", custom=True, visible_if=NOT_PLOT_BEARING),
-            # Villas, townhouses and duplexes: one block of rooms per storey (IN-05).
+            # Villas, custom villas, townhouses and duplexes: one block of rooms per storey (IN-05).
             field("floors_above_ground", "No. of floors", "number", visible_if=PLOT_BEARING,
                   help_text="Ground floor included: 1 is the ground floor only, 3 is G+2. Up to 6."),
             field("has_basement", "Basement", "boolean", default=False, visible_if=PLOT_BEARING),
@@ -440,7 +442,7 @@ TOOLTIPS = {
     "occupancy_title": "Floor or level the accommodation is on.",
     "accommodation_details": "Rooms in the unit, as listed in the report.",
     "has_basement": "Whether the property has a basement.",
-    "accommodation_by_storey": "Rooms on each floor (villas and townhouses).",
+    "accommodation_by_storey": "Rooms on each floor (villas, townhouses, duplexes and custom villas).",
     "occupancy": "Who occupies the property now.",
     "rent_if_any": "Current rent, if tenanted.",
     "sale_price_if_any": "Agreed sale price, if any.",

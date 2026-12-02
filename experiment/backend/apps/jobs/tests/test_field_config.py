@@ -82,6 +82,23 @@ class TestConditionalRules:
         rule = find_field(tab_key, field_key)["visible_if"]
         assert rule["value"] == list(PLOT_BEARING_CATEGORIES)
 
+    @pytest.mark.parametrize("category", ["villa", "custom_villa", "townhouse", "duplex", "apartment"])
+    def test_storeys_follow_the_four_plot_bearing_categories(self, category):
+        from apps.jobs.tabs import is_field_visible
+        context = {"summary": {"property_category": category}}
+        plot_bearing = category != "apartment"
+        for key in ("accommodation_by_storey", "floors_above_ground", "has_basement"):
+            assert is_field_visible(find_field("inspection", key), context) is plot_bearing, key
+        assert is_field_visible(find_field("inspection", "accommodation_details"), context) is not plot_bearing
+
+    def test_mortgage_type_follows_the_bank_reference_for_mortgage_work(self):
+        keys = [f["key"] for f in get_tab("instructions")["fields"]]
+        assert keys[keys.index("bank_reference_no") + 1] == "mortgage_type"
+        field = find_field("instructions", "mortgage_type")
+        assert field["visible_if"] == {"field": "instructions.purpose", "op": "eq", "value": "mortgage_security"}
+        assert field["report"] == "optional"
+        assert field["options_key"] == "mortgage_type"
+
     def test_every_rule_uses_a_supported_operator(self):
         for _, field in all_fields():
             rule = field["visible_if"]
