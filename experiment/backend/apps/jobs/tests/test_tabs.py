@@ -318,6 +318,34 @@ class TestValidation:
         res = patch(client_for(dan), job, "address", {"community_name": "Brand New Community"})
         assert res.status_code == 200
 
+    def test_any_floor_can_be_typed_as_the_occupancy_title(self, job, dan, presets):
+        """The presets stop at 5th; higher floors are typed and kept as typed."""
+        res = patch(client_for(dan), job, "inspection", {"occupancy_title": "23rd"})
+        assert res.status_code == 200
+        job.inspection.refresh_from_db()
+        assert job.inspection.occupancy_title == "23rd"
+
+    def test_old_occupancy_title_keys_become_their_labels(self, job, presets):
+        """Migration 0032: values stored as preset keys turn into the labels a
+        free-text field stores, and back."""
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        from apps.presets.models import PresetOption
+
+        mig = importlib.import_module("apps.jobs.migrations.0032_occupancy_title_free_text")
+        PresetOption.objects.get_or_create(field_key="occupancy_title", value="upper_level",
+                                           defaults={"label": "Upper level"})
+        job.inspection.occupancy_title = "upper_level"
+        job.inspection.save()
+        mig.forward(django_apps, None)
+        job.inspection.refresh_from_db()
+        assert job.inspection.occupancy_title == "Upper level"
+        mig.backward(django_apps, None)
+        job.inspection.refresh_from_db()
+        assert job.inspection.occupancy_title == "upper_level"
+
     def test_people_and_masters_must_exist_and_be_active(self, job, dan):
         client = client_for(dan)
         gone = make_user("gone", is_active=False)

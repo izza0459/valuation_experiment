@@ -221,7 +221,8 @@ TABS = [
             field("utilities_summary", "Utilities connection status", "text", calculated=True,
                   help_text="Built from the electricity, water and sewerage statuses, for the report."),
             field("air_conditioning", "Air Conditioning", "multiselect", options_key="air_conditioning"),
-            field("occupancy_title", "Occupancy Title (floor)", "select", options_key="occupancy_title"),
+            field("occupancy_title", "Occupancy Title (floor)", "select", options_key="occupancy_title",
+                  free_text=True),
             field("accommodation_details", "Accommodation", "multiselect",
                   options_key="accommodation_room", custom=True, visible_if=NOT_PLOT_BEARING),
             # Villas, custom villas, townhouses and duplexes: one block of rooms per storey (IN-05).
@@ -439,7 +440,7 @@ TOOLTIPS = {
     "water": "Whether water is connected.",
     "sewerage": "Whether mains drainage is connected.",
     "air_conditioning": "Type of cooling.",
-    "occupancy_title": "Floor or level the accommodation is on.",
+    "occupancy_title": "Floor or level the accommodation is on. Pick one, or type any floor, e.g. 23rd.",
     "accommodation_details": "Rooms in the unit, as listed in the report.",
     "has_basement": "Whether the property has a basement.",
     "accommodation_by_storey": "Rooms on each floor (villas, townhouses, duplexes and custom villas).",
