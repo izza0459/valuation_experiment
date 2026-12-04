@@ -1,5 +1,5 @@
 .ni-layout { display: grid; gap: 16px; align-items: start;
-  grid-template-columns: minmax(0, 880px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-areas: "doc preview" "rest preview"; }
 .ni-doc { grid-area: doc; min-width: 0; }
 .ni-rest { grid-area: rest; display: grid; gap: 16px; min-width: 0; }
