@@ -11,7 +11,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Icon } from "@/design-system";
+import { Button, Icon, Input } from "@/design-system";
 import { isFieldVisible, type FieldDef, type TabDef } from "@/lib/fieldConfig";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { Suggestion, TabState } from "@/lib/jobs";
@@ -110,8 +110,141 @@ export function TabEditor({ jobId, tab, state, allValues, omit, suggestions, can
     el?.scrollIntoView({ behavior: "smooth", block: "center" });
     el?.querySelector<HTMLElement>("input, select, textarea, button")?.focus({ preventScroll: true });
   };
+  const remaining = missing.length + otherMissing.length;
+  const tabEditable = state.can_edit || suggesting;
+  const chipStyle = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 36,
+    border: "1px solid var(--red-200)",
+    background: "var(--red-50)",
+    color: "var(--text-error)",
+    borderRadius: 999,
+    padding: "3px 12px",
+    fontFamily: "inherit",
+    fontSize: 13,
+  } as const;
+  const jumpToCallForm = () => {
+    const el = document.getElementById("call-form") ?? document.getElementById("section-scheduling");
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    (el?.matches("input, select, textarea, button") ? el : el?.querySelector<HTMLElement>("input, select, textarea, button"))
+      ?.focus({ preventScroll: true });
+  };
   const summary = (tab.key === "summary" ? merged : (allValues.summary as Record<string, unknown> | undefined)) ?? {};
   const propertyCategory = typeof summary.property_category === "string" ? summary.property_category : undefined;
+
+  const gridStyle = { display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: "14px 20px" } as const;
+  const groupKeys = new Set((tab.groups ?? []).map((g) => g.key));
+  const sections = {
+    ungrouped: visible.filter((f) => !f.group || !groupKeys.has(f.group)),
+    byGroup: Object.fromEntries(
+      (tab.groups ?? []).map((g) => [g.key, visible.filter((f) => f.group === g.key)]),
+    ) as Record<string, FieldDef[]>,
+  };
+  // Until a document type is picked its numbers can't apply, so only the
+  // type is shown (and only while nothing else in the group is filled in).
+  const titleDocEmpty = (fields: FieldDef[]) =>
+    empty(merged.title_doc_type) && fields.every((f) => f.key === "title_doc_type" || f.calculated || empty(merged[f.key]));
+  const set = (key: string, v: unknown) => (suggesting ? suggest.setField : save.setField)(key, v);
+  const errors = suggesting ? suggest.errors : save.errors;
+  // Latitude and longitude are one pasted pair on the address tab (editors only).
+  const pasteCoords =
+    tab.key === "address" && !tabReadOnly && visible.some((f) => f.key === "latitude") && visible.some((f) => f.key === "longitude");
+
+  const renderFields = (fields: FieldDef[]) =>
+    fields.map((field) => {
+      if (pasteCoords && field.key === "longitude") return null;
+      if (pasteCoords && field.key === "latitude") {
+        return (
+          <div key="coordinates" id={`field-${tab.key}-latitude`} style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+            <CoordinatesField
+              id={`input-${tab.key}-coordinates`}
+              lat={merged.latitude}
+              long={merged.longitude}
+              error={errors.latitude || errors.longitude}
+              onSave={(a, b) => {
+                set("latitude", a);
+                set("longitude", b);
+              }}
+            />
+            <MapPreview latitude={merged.latitude} longitude={merged.longitude} />
+          </div>
+        );
+      }
+      // Built Year follows a Built Date, so it's only typed when there's no date (QA #14).
+      const followsDate = field.key === "built_about" && Boolean(merged.built_date);
+      const readOnly = tabReadOnly || field.calculated || followsDate || state.read_only_fields.includes(field.key);
+      const isMissing = missing.includes(field);
+      const inputId = `input-${tab.key}-${field.key}`;
+      const errorId = `err-${tab.key}-${field.key}`;
+      const hasError = Boolean(errors[field.key]);
+      const visibleHelp = field.key === "coi_check";
+      const describedBy = [hasError ? errorId : "", visibleHelp && field.help_text ? `${inputId}-help` : ""].filter(Boolean).join(" ") || undefined;
+      return (
+        <Fragment key={field.key}>
+          {field.key === "coi_check" && (
+            <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+              <CoiCard jobId={jobId} />
+            </div>
+          )}
+          <div id={`field-${tab.key}-${field.key}`} style={{ gridColumn: WIDE.has(field.type) ? "1 / -1" : undefined, minWidth: 0 }}>
+            <F
+              label={
+                <>
+                  {field.label}
+                  {isMissing && <span className="field-missing">Required</span>}
+                </>
+              }
+              htmlFor={inputId}
+              required={field.required}
+              errorId={errorId}
+              error={errors[field.key]}
+              helper={field.help_text || undefined}
+              helperVisible={visibleHelp}
+            >
+              {field.calculated ? (
+                <ComputedValue field={field} value={state.computed[field.key]} />
+              ) : (
+                <FieldInput
+                  field={field}
+                  value={merged[field.key]}
+                  onChange={(v) => {
+                    set(field.key, v);
+                    // Picking a Built Date fills in the Built Year straight away.
+                    if (field.key === "built_date" && typeof v === "string" && /^\d{4}-/.test(v)) set("built_about", Number(v.slice(0, 4)));
+                  }}
+                  options={options?.[field.options_key ?? ""] ?? []}
+                  users={options?.users ?? []}
+                  readOnly={readOnly}
+                  invalid={hasError}
+                  propertyCategory={propertyCategory}
+                  siblings={merged}
+                  id={inputId}
+                  required={field.required}
+                  describedBy={describedBy}
+                />
+              )}
+            </F>
+            {!suggesting && open.filter((s) => s.field === field.key).map((s) => (
+              <div key={s.id} style={{ marginTop: 8 }}>
+                <SuggestionItem jobId={jobId} s={s} canDecide={Boolean(canDecide)} compact />
+              </div>
+            ))}
+            {suggesting && field.key in suggested && !(field.key in suggest.draft) && (
+              <div className="sugg-tag"><Icon name="sparkles" size={12} /> Suggested · saved value: {String(state.values[field.key] ?? "(empty)")}</div>
+            )}
+          </div>
+          {/* A conflict of interest needs the client's consent, uploaded here. */}
+          {field.key === "coi_check" && merged.coi_check === "yes" && (
+            <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+              <ChecklistUploads jobId={jobId} mode="coi" canEdit={editable} inline
+                lockedReason={state.read_only_reason} />
+            </div>
+          )}
+        </Fragment>
+      );
+    });
 
   return (
     <div>
@@ -138,38 +271,41 @@ export function TabEditor({ jobId, tab, state, allValues, omit, suggestions, can
         </Banner>
       )}
 
-      {missing.length + otherMissing.length > 0 && (
-        <div className="row wrap" style={{ gap: 6, marginBottom: 16, fontSize: 13 }}>
-          <span style={{ color: "var(--text-error)", fontWeight: 700 }}>
-            {missing.length + otherMissing.length} still required:
-          </span>
-          {otherMissing.map((m) => (
-            <span key={m} style={{ border: "1px solid var(--red-200)", background: "var(--red-50)", color: "var(--text-error)",
-              borderRadius: 999, padding: "3px 10px", fontSize: 13 }}>
-              {m}
-            </span>
-          ))}
-          {missing.map((f) => (
-            <button
-              key={f.key}
-              type="button"
-              onClick={() => jump(f.key)}
-              style={{
-                border: "1px solid var(--red-200)",
-                background: "var(--red-50)",
-                color: "var(--text-error)",
-                borderRadius: 999,
-                padding: "3px 10px",
-                fontFamily: "inherit",
-                fontSize: 13,
-                cursor: "pointer",
-              }}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-      )}
+      <div role="status" aria-live="polite" aria-atomic="true" style={{ marginBottom: remaining > 0 ? 16 : 0, fontSize: 13 }}>
+        {remaining > 0 ? (
+          <>
+            <div style={{ color: "var(--text-error)", fontWeight: 700, marginBottom: 6 }}>
+              {remaining} required {remaining === 1 ? "item" : "items"} left on this section
+            </div>
+            <div className="row wrap" style={{ gap: 6 }}>
+              {otherMissing.map((m) =>
+                m === BOOKED_LABEL ? (
+                  <button key={m} type="button" onClick={jumpToCallForm} style={{ ...chipStyle, cursor: "pointer" }}>
+                    <Icon name="circle-alert" size={14} />
+                    <span className="sr-only">Missing: </span>
+                    {m}
+                  </button>
+                ) : (
+                  <span key={m} style={{ ...chipStyle, minHeight: 0 }}>
+                    <Icon name="circle-alert" size={14} />
+                    <span className="sr-only">Missing: </span>
+                    {m}
+                  </span>
+                ),
+              )}
+              {missing.map((f) => (
+                <button key={f.key} type="button" onClick={() => jump(f.key)} style={{ ...chipStyle, cursor: "pointer" }}>
+                  <Icon name="circle-alert" size={14} />
+                  <span className="sr-only">Missing: </span>
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          tabEditable && <span style={{ color: "var(--text-muted)" }}>All required fields are filled in</span>
+        )}
+      </div>
 
       {save.status === "blocked" && save.notice && (
         <Banner tone="red" icon="circle-alert">
@@ -194,72 +330,42 @@ export function TabEditor({ jobId, tab, state, allValues, omit, suggestions, can
         </Banner>
       )}
 
-      <div className="form-grid" style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: "14px 20px" }}>
-        {visible.map((field) => {
-          // Built Year follows a Built Date, so it's only typed when there's no date (QA #14).
-          const followsDate = field.key === "built_about" && Boolean(merged.built_date);
-          const readOnly = tabReadOnly || field.calculated || followsDate || state.read_only_fields.includes(field.key);
-          const isMissing = missing.includes(field);
-          return (
-            <Fragment key={field.key}>
-            {field.key === "coi_check" && (
-              <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
-                <CoiCard jobId={jobId} />
-              </div>
-            )}
-            <div id={`field-${tab.key}-${field.key}`} style={{ gridColumn: WIDE.has(field.type) ? "1 / -1" : undefined, minWidth: 0 }}>
-            <F
-              label={
-                <>
-                  {field.label}
-                  {field.required && <span style={{ color: isMissing ? "var(--text-error)" : "var(--text-accent)" }}> *</span>}
-                  {isMissing && <span className="field-missing">Required</span>}
-                </>
-              }
-              error={suggesting ? suggest.errors[field.key] : save.errors[field.key]}
-              helper={field.help_text || undefined}
-            >
-              {field.calculated ? (
-                <ComputedValue field={field} value={state.computed[field.key]} />
-              ) : (
-                <FieldInput
-                  field={field}
-                  value={merged[field.key]}
-                  onChange={(v) => {
-                    const set = suggesting ? suggest.setField : save.setField;
-                    set(field.key, v);
-                    // Picking a Built Date fills in the Built Year straight away.
-                    if (field.key === "built_date" && typeof v === "string" && /^\d{4}-/.test(v)) set("built_about", Number(v.slice(0, 4)));
-                  }}
-                  options={options?.[field.options_key ?? ""] ?? []}
-                  users={options?.users ?? []}
-                  readOnly={readOnly}
-                  invalid={Boolean((suggesting ? suggest.errors : save.errors)[field.key])}
-                  propertyCategory={propertyCategory}
-                  siblings={merged}
-                />
-              )}
-            </F>
-            {!suggesting && open.filter((s) => s.field === field.key).map((s) => (
-              <div key={s.id} style={{ marginTop: 8 }}>
-                <SuggestionItem jobId={jobId} s={s} canDecide={Boolean(canDecide)} compact />
-              </div>
-            ))}
-            {suggesting && field.key in suggested && !(field.key in suggest.draft) && (
-              <div className="sugg-tag"><Icon name="sparkles" size={12} /> Suggested · saved value: {String(state.values[field.key] ?? "(empty)")}</div>
-            )}
-            </div>
-            {/* A conflict of interest needs the client's consent, uploaded here. */}
-            {field.key === "coi_check" && merged.coi_check === "yes" && (
-              <div style={{ gridColumn: "1 / -1", minWidth: 0 }}>
-                <ChecklistUploads jobId={jobId} mode="coi" canEdit={editable} inline
-                  lockedReason={state.read_only_reason} />
-              </div>
-            )}
-            </Fragment>
-          );
-        })}
-      </div>
+      {tab.groups?.length ? (
+        <>
+          {sections.ungrouped.length > 0 && <div className="form-grid" style={gridStyle}>{renderFields(sections.ungrouped)}</div>}
+          {tab.groups.map((g) => {
+            const fields = sections.byGroup[g.key] ?? [];
+            if (fields.length === 0) return null;
+            const left = missing.filter((f) => f.group === g.key).length;
+            const headId = `grp-${tab.key}-${g.key}`;
+            const collapsed = g.key === "title_document" && titleDocEmpty(fields);
+            return (
+              <section key={g.key} aria-labelledby={headId} style={{ marginTop: 22 }}>
+                <h3 id={headId} className="row" style={{ fontSize: 15, fontWeight: 700, margin: "0 0 10px", gap: 8 }}>
+                  {g.label}
+                  {left > 0 && (
+                    <span style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-error)" }}>{left} required left</span>
+                  )}
+                </h3>
+                <div className="form-grid" style={gridStyle}>
+                  {collapsed ? (
+                    <>
+                      {renderFields(fields.filter((f) => f.key === "title_doc_type"))}
+                      <p style={{ gridColumn: "1 / -1", margin: 0, fontSize: 13, color: "var(--text-muted)" }}>
+                        Pick the document type to enter its numbers.
+                      </p>
+                    </>
+                  ) : (
+                    renderFields(fields)
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </>
+      ) : (
+        <div className="form-grid" style={gridStyle}>{renderFields(visible)}</div>
+      )}
 
       {tab.key === "valuation" && <ValueInWords words={state.computed.market_value_in_words} />}
 
@@ -275,6 +381,68 @@ export function TabEditor({ jobId, tab, state, allValues, omit, suggestions, can
         />
       )}
     </div>
+  );
+}
+
+const BOOKED_LABEL = "Inspection booked";
+const COORDS_RE = /^\s*(-?\d+(?:\.\d+)?)\s*°?\s*[NS]?\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*°?\s*[EW]?\s*$/i;
+
+/** One box for the pair Google Maps copies ("25.2048, 55.2708"). Dubai's
+ * longitude (51–56.5) is easy to paste first, so that order is swapped. */
+function CoordinatesField({ id, lat, long, error, onSave }: {
+  id: string;
+  lat: unknown;
+  long: unknown;
+  error?: string;
+  onSave: (lat: number, long: number) => void;
+}) {
+  const fromValues = lat !== null && lat !== undefined && lat !== "" && long !== null && long !== undefined && long !== ""
+    ? `${lat}, ${long}` : "";
+  const [text, setText] = useState(fromValues);
+  const [local, setLocal] = useState("");
+  const [note, setNote] = useState("");
+  // Follow the saved values when they change (adjusted during render, not in an effect).
+  const [seen, setSeen] = useState(fromValues);
+  if (seen !== fromValues) {
+    setSeen(fromValues);
+    setText(fromValues);
+  }
+
+  const commit = () => {
+    if (text.trim() === "" || text === fromValues) { setLocal(""); return; }
+    const m = COORDS_RE.exec(text);
+    let a = m ? Number(m[1]) : NaN;
+    let b = m ? Number(m[2]) : NaN;
+    if (!Number.isFinite(a) || !Number.isFinite(b)) {
+      setNote("");
+      setLocal("Paste both numbers, e.g. 25.2048, 55.2708");
+      return;
+    }
+    setLocal("");
+    if (a >= 51 && a <= 56.5 && b >= 22.5 && b <= 26.5) {
+      [a, b] = [b, a];
+      setNote("Swapped to latitude, longitude.");
+    } else setNote("");
+    setText(`${a}, ${b}`);
+    onSave(a, b);
+  };
+  const shown = local || error;
+  return (
+    <F label="Coordinates (paste from Google Maps)" htmlFor={id} errorId={`${id}-err`} error={shown}>
+      <Input
+        id={id}
+        value={text}
+        placeholder="25.2048, 55.2708"
+        inputMode="decimal"
+        invalid={Boolean(shown)}
+        aria-invalid={shown ? true : undefined}
+        aria-describedby={shown ? `${id}-err` : undefined}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
+      />
+      {note && <div role="status" style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 4 }}>{note}</div>}
+    </F>
   );
 }
 
