@@ -46,6 +46,9 @@ export function WebcamCapture({
   useEffect(() => {
     if (!open || still) return;
     let cancelled = false;
+    // Drop a stale "blocked" message so a retry after changing the permission shows cleanly.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setError(null);
     (async () => {
       try {
         const constraints: MediaStreamConstraints = {
@@ -140,12 +143,14 @@ export function WebcamCapture({
         </>
       }
     >
-      {error ? (
+      {error && (
         <p role="alert" style={{ margin: 0, fontSize: 14, color: "var(--text-error)" }}>
           {error}
         </p>
-      ) : (
-        <div style={{ display: "grid", gap: 10 }}>
+      )}
+      {/* Always mounted, so a stream that starts after an earlier block can attach to it. */}
+      {(
+        <div style={{ display: error ? "none" : "grid", gap: 10 }}>
           {devices.length > 1 && !still && (
             <select
               aria-label="Camera"
