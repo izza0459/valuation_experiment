@@ -3,11 +3,11 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import IsJobParticipantOrAdmin, visible_jobs
+from apps.accounts.permissions import CanCreateJobs, IsJobParticipantOrAdmin, visible_jobs
 from apps.jobs.models import Job
 from apps.jobs.tabs import TabError, edit_denial
 
-from . import dld, listing_parse, service
+from . import dld, listing_parse, lookup, service
 
 
 class _EvidenceView(APIView):
@@ -126,3 +126,25 @@ class ParseListingView(_EvidenceView):
         if not isinstance(text, str) or not text.strip() or not isinstance(link, str):
             return Response({"code": "validation", "detail": "Paste the listing's text."}, status=400)
         return Response(listing_parse.parse(text[:50_000], link[:1000]))
+
+
+class PropertyLookupView(APIView):
+    """GET: whether "Fetch data" can work (a source is connected). POST: look
+    the property up from the identifiers given. Nothing is stored, and the
+    uploaded document is never read."""
+
+    permission_classes = [IsAuthenticated, CanCreateJobs]
+
+    def get(self, request):
+        providers = lookup.active_providers()
+        return Response({
+            "available": bool(providers),
+            "sources": [lookup.SOURCES.get(p.source, p.source) for p in providers],
+            "message": "" if providers else lookup.NOT_CONNECTED,
+        })
+
+    def post(self, request):
+        query = lookup.LookupQuery.from_dict(request.data)
+        if query.kind() is None:
+            return Response({"code": "bad_request", "detail": lookup.NOT_ENOUGH}, status=400)
+        return Response(lookup.run_lookup(query))

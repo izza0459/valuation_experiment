@@ -265,6 +265,11 @@ REPORT_FIRM_ADDRESS = env(
 # The report's location map, from OpenStreetMap tiles (apps.reports.maps).
 LOCATION_MAPS = env.bool("LOCATION_MAPS", default=True)
 
+# Property lookup ("Fetch data" on New instruction; apps.evidence.lookup):
+# which sources to ask, in order, e.g. "property_monitor,bayut". Empty, or
+# names with no client registered yet, = not available (the button is disabled).
+PROPERTY_LOOKUP_PROVIDERS = env.list("PROPERTY_LOOKUP_PROVIDERS", default=[])
+
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 # Hosting whose disk is wiped on restart (Render's free plan): keep a copy of

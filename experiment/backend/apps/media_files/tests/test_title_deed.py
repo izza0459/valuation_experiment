@@ -10,7 +10,7 @@ from apps.audit.models import AuditLog
 from apps.banks.models import Bank
 from apps.jobs.models import Job, Property
 from apps.media_files import title_deed
-from apps.media_files.tests.helpers import pdf_bytes, upload_file
+from apps.media_files.tests.helpers import upload_file
 
 pytestmark = pytest.mark.django_db
 
@@ -122,70 +122,20 @@ def upload(user, job, data, *, name="deed.pdf", doc_type="title_deed"):
 
 
 class TestUpload:
-    def test_a_title_deed_fills_the_empty_fields(self, ops, job):
+    """Nothing is read on our server: a title deed is stored and changes no field."""
+
+    def test_a_title_deed_is_stored_and_changes_no_field(self, ops, job):
+        before = Property.objects.filter(pk=job.property.pk).values().get()
         res = upload(ops, job, text_pdf(UNIT_DEED))
         assert res.status_code == 201, res.json()
-        assert res.json()["deed"]["read"] is True
-        job = Job.objects.get(pk=job.pk)
-        p = job.property
-        assert (p.title_doc_type, p.title_doc_property_no, p.title_doc_plot_no, p.title_doc_municipality_no,
-                p.title_doc_building_no) == ("title_deed", "2304", "392", "392-123", "1")
-        assert (p.building_name, p.community_name, p.ownership_name) == ("Marina Gate 1", "Marsa Dubai", "Layla Hassan")
-        assert (job.valuation.bua_sqm, job.valuation.bua_source) == (Decimal("120.50"), "title_deed")
-        assert "Plot No. as per document" in res.json()["deed"]["filled"]
-        # Saved like a person's edit: audited, to whoever uploaded the deed.
-        assert AuditLog.objects.get(job=job, field_name="title_doc_plot_no").changed_by == ops
+        assert "deed" not in res.json() and len(res.json()["created"]) == 1
+        assert Property.objects.filter(pk=job.property.pk).values().get() == before
+        assert Job.objects.get(pk=job.pk).valuation.bua_sqm is None
+        assert not AuditLog.objects.filter(job=job, field_name="title_doc_plot_no").exists()
 
-    def test_what_is_already_entered_is_kept_and_reported(self, ops, job):
-        job.property.building_name = "MG1"
-        job.property.title_doc_plot_no = "999"
-        job.property.save()
-        res = upload(ops, job, text_pdf(UNIT_DEED)).json()["deed"]
-        p = Property.objects.get(pk=job.property.pk)
-        assert p.title_doc_plot_no == "999" and "Plot No. as per document" in res["different"]
-        # The deed's spelling goes in the "as per document" field instead.
-        assert (p.building_name, p.title_doc_building_name) == ("MG1", "Marina Gate 1")
-
-    def test_a_villa_takes_the_land_area_as_its_plot(self, ops, job):
-        job.summary.property_category = "villa"
-        job.summary.save()
-        upload(ops, job, text_pdf(VILLA_DEED))
-        valuation = Job.objects.get(pk=job.pk).valuation
-        assert (valuation.plot_area_sqm, valuation.plot_area_source) == (Decimal("418.06"), "title_deed")
-        assert valuation.bua_sqm == Decimal("310.20")
-
-    def test_other_documents_arent_read(self, ops, job):
-        res = upload(ops, job, text_pdf(UNIT_DEED), doc_type="spa")
-        assert res.status_code == 201 and "deed" not in res.json()
-        assert Property.objects.get(pk=job.property.pk).title_doc_plot_no == ""
-
-    def test_a_scan_with_no_text_is_still_uploaded(self, ops, job, monkeypatch):
-        monkeypatch.setattr(title_deed.shutil, "which", lambda _: None)  # no OCR on this machine
-        res = upload(ops, job, pdf_bytes(1))
-        assert res.status_code == 201
-        assert res.json()["deed"] == {"read": False, "filled": [], "different": []}
-
-
-class TestReadBeforeTheLeadExists:
-    def test_the_form_gets_the_deeds_fields_and_nothing_is_kept(self, ops):
-        from apps.media_files.models import Document
-
+    def test_the_read_endpoint_is_gone(self, ops):
         client = APIClient()
         client.force_authenticate(ops)
         res = client.post("/api/title-deed/read/", {"file": upload_file("deed.pdf", text_pdf(UNIT_DEED))},
                           format="multipart")
-        assert res.status_code == 200, res.json()
-        body = res.json()
-        assert body["read"] is True
-        assert body["fields"] == {
-            "building_name": "Marina Gate 1", "community_name": "Marsa Dubai",
-            "ownership_name": ["Layla Hassan"], "unit_number": "2304",
-            # "Unit" on a deed can be a flat, an office or a shop: left for the person.
-            "property_category": ""}
-        assert body["also"]["Plot No."] == "392" and body["also"]["BUA"] == "120.50 sqm"
-        assert not Document.objects.exists()
-
-    def test_signed_in_only(self):
-        res = APIClient().post("/api/title-deed/read/", {"file": upload_file("deed.pdf", text_pdf(UNIT_DEED))},
-                               format="multipart")
-        assert res.status_code in (401, 403)
+        assert res.status_code == 404
