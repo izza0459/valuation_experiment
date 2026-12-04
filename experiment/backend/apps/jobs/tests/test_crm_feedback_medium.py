@@ -167,7 +167,7 @@ class TestCoiCheck:
     def test_jobs_need_it_answered_for_setup(self, job):
         from apps.jobs.tabs import tab_completion, visibility_context
 
-        assert "COI Check" in tab_completion("instructions", visibility_context(job))["missing"]
+        assert "Conflict of interest (COI) check" in tab_completion("instructions", visibility_context(job))["missing"]
 
 
 class TestLocationMap:

@@ -1,6 +1,7 @@
 """Moving a job through its lifecycle over the API: who may, what blocks it,
 and what the reviewer's comments leave behind (CLAUDE.md §3)."""
 import datetime
+from decimal import Decimal
 
 import pytest
 from rest_framework.test import APIClient
@@ -91,6 +92,17 @@ def fill_everything(job):
         comparable = Comparable.objects.create(source="bayut", price_aed=Decimal("700000") + i,
                                                bua_sqm=Decimal("48.31"))
         JobComparable.objects.get_or_create(job=job, comparable=comparable, defaults={"order": i})
+    # ...and the AVM run on them, as the Evidence tab now requires.
+    from apps.evidence.models import AVMRun
+
+    job.refresh_from_db()
+    AVMRun.objects.create(
+        job=job, job_version=job.version, suggested_value=Decimal("725000"), low_value=Decimal("700000"),
+        high_value=Decimal("750000"), aed_per_sqft=Decimal("1397.00"), confidence="medium",
+        inputs={"comparable_ids": list(
+            job.job_comparables.filter(selected=True).values_list("comparable_id", flat=True))},
+        workings={"subject_bua_sqft": str(Job.objects.get(pk=job.pk).valuation.bua_sqft)},
+    )
 
 
 def get_to(job, status):
@@ -472,3 +484,42 @@ class TestMissingItemsNameTheirStage:
         review = next(a for a in blockers if a["to"] == S.PEER_REVIEW)["blockers"]
         assert any(b.startswith("Inspection › Preliminary Check: ") for b in review)
         assert any(b.startswith("Valuation › Documents: ") for b in review)
+
+
+class TestAvmBlocksReview:
+    DEVIATION = "Valuation › Valuation: Reason the Market Value differs from the AVM"
+
+    def blockers(self, job, dan):
+        res = move(client_for(dan), job, S.PEER_REVIEW)
+        return " ".join(res.json().get("blockers", [])), res
+
+    def test_reason_needed_when_over_threshold(self, job, dan):
+        fill_everything(job)
+        get_to(job, S.VALUATION_IN_PROGRESS)
+        job.valuation.market_value = Decimal("900000")  # AVM run suggests 725,000
+        job.valuation.save()
+        text, res = self.blockers(job, dan)
+        assert res.status_code == 422 and self.DEVIATION in text
+        job.valuation.avm_deviation_reason = "Unit has a rare upgrade"
+        job.valuation.save()
+        assert move(client_for(dan), job, S.PEER_REVIEW).status_code == 200
+
+    def test_missing_and_stale_avm_block(self, job, dan):
+        from apps.evidence.models import AVMRun, Comparable, JobComparable
+
+        fill_everything(job)
+        get_to(job, S.VALUATION_IN_PROGRESS)
+        AVMRun.objects.all().delete()
+        text, _ = self.blockers(job, dan)
+        assert "AVM run on the ticked comparables" in text
+        job.refresh_from_db()
+        AVMRun.objects.create(job=job, job_version=job.version, suggested_value=Decimal("725000"),
+                              low_value=Decimal("700000"), high_value=Decimal("750000"),
+                              aed_per_sqft=Decimal("1397"), confidence="medium",
+                              inputs={"comparable_ids": list(job.job_comparables.filter(selected=True)
+                                                             .values_list("comparable_id", flat=True))},
+                              workings={"subject_bua_sqft": str(job.valuation.bua_sqft)})
+        c = Comparable.objects.create(source="bayut", price_aed=Decimal("710000"), bua_sqm=Decimal("48.31"))
+        JobComparable.objects.create(job=job, comparable=c, order=9)
+        text, _ = self.blockers(job, dan)
+        assert "AVM re-run" in text

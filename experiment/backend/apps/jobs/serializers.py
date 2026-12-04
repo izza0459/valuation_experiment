@@ -142,6 +142,7 @@ class JobDetailSerializer(serializers.ModelSerializer):
     deliveries = serializers.SerializerMethodField()
     # Every call made to book the inspection, newest first (CRM feedback SC-04).
     call_log = serializers.SerializerMethodField()
+    avm_check = serializers.SerializerMethodField()
     # The peer reviewer's wording changes, and whether this user may accept them (PR-01).
     reviewer_edits = serializers.SerializerMethodField()
     can_accept_reviewer_edits = serializers.SerializerMethodField()
@@ -238,10 +239,16 @@ class JobDetailSerializer(serializers.ModelSerializer):
         user = self.context["request"].user
         return is_platform_admin(user) or "valuer" in roles_on_job(user, job)
 
+    def get_avm_check(self, job) -> dict:
+        from apps.evidence.service import avm_check
+
+        return avm_check(job)
+
     def get_call_log(self, job) -> list:
         return [
             {"id": c.id, "status": c.status, "status_label": c.get_status_display(), "remark": c.remark,
-             "booked_for": c.booked_for, "by": str(c.by) if c.by else "", "at": c.at}
+             "booked_for": c.booked_for, "call_back_at": c.call_back_at,
+             "by": str(c.by) if c.by else "", "at": c.at}
             for c in job.call_attempts.select_related("by")
         ]
 

@@ -33,7 +33,8 @@ class TestCalls:
         job = at_scheduling(job)
         client = client_for(dan)
         assert patch(client, job, "scheduling", {"call_status": "utc"}).status_code == 200
-        assert "Remark" in completion(job)["missing"]
+        # Only "Inspection booked" counts toward completion; the remark is checked by Save call.
+        assert completion(job) == {"pct": 0, "missing": ["Inspection booked"]}
         patch(client, job, "scheduling", {"call_remark": "No answer, try after 4pm"}, base_version=1)
         log = list(CallAttempt.objects.filter(job=job).values_list("status", "remark"))
         assert log == [("utc", "No answer, try after 4pm"), ("utc", "")]
@@ -133,3 +134,42 @@ class TestSaveCall:
         client_for(dan).post(f"/api/jobs/{job.pk}/advance/", {"stage": "scheduling"}, format="json")
         job.refresh_from_db()
         assert job.status == S.INSPECTION_SCHEDULED
+
+
+class TestCallBack:
+    def _log(self, client, job, **body):
+        return client.post(f"/api/jobs/{job.pk}/calls/", body, format="json")
+
+    def _tomorrow(self):
+        from django.utils import timezone
+
+        return (timezone.now() + datetime.timedelta(days=1)).isoformat()
+
+    def test_completion_starts_at_zero_with_only_the_booking(self, job):
+        assert completion(at_scheduling(job)) == {"pct": 0, "missing": ["Inspection booked"]}
+
+    def test_a_future_call_back_is_stored_and_logged(self, job, dan, presets):
+        job = at_scheduling(job)
+        res = self._log(client_for(dan), job, call_status="utc", call_remark="No answer",
+                        call_back_at=self._tomorrow())
+        assert res.status_code == 201, res.json()
+        job = Job.objects.get(pk=job.pk)
+        assert job.scheduling.call_back_at is not None
+        assert CallAttempt.objects.filter(job=job).first().call_back_at is not None
+        assert client_for(dan).get(f"/api/jobs/{job.pk}/").json()["call_log"][0]["call_back_at"]
+        assert completion(job) == {"pct": 0, "missing": ["Inspection booked"]}
+
+    def test_a_past_call_back_is_refused(self, job, dan, presets):
+        job = at_scheduling(job)
+        res = self._log(client_for(dan), job, call_status="utc", call_remark="No answer",
+                        call_back_at="2020-01-01T10:00:00+04:00")
+        assert res.status_code == 400 and "call_back_at" in res.json()["errors"]
+
+    def test_a_booking_clears_the_call_back(self, job, dan, presets):
+        job = at_scheduling(job)
+        client = client_for(dan)
+        self._log(client, job, call_status="utc", call_remark="No answer", call_back_at=self._tomorrow())
+        res = self._log(client, job, call_status="answered_scheduled", call_back_at=self._tomorrow(),
+                        inspection_booked_at="2026-10-23T10:30:00+04:00")
+        assert res.status_code == 201, res.json()
+        assert Job.objects.get(pk=job.pk).scheduling.call_back_at is None

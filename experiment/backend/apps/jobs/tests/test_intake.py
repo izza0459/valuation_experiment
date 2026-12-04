@@ -282,3 +282,11 @@ class TestTitleDocumentAtIntake:
         body = client.get("/api/options/").json()
         assert "oqood" in [o["value"] for o in body["document_type"]]
         assert "oqood" in [o["value"] for o in body["title_doc_type"]]
+
+
+class TestRegisteredValuerOnInstructions:
+    def test_a_valuer_creating_the_job_is_the_default_signing_valuer(self, bank, presets):
+        val = make_user("val", [Role.VALUER])
+        res = create(val, {"bank": bank.pk})
+        assert res.status_code == 201, res.json()
+        assert Job.objects.get().registered_valuer == val

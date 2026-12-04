@@ -106,6 +106,8 @@ INSPECTOR_LABEL = "Inspector (assign on the Check List)"
 BOOKED_LABEL = "Inspection booked"
 # The report's comparables table needs at least this many (QA, Nov 2026).
 MIN_COMPARABLES = 3
+AVM_LABEL = "AVM run on the ticked comparables"
+AVM_STALE_LABEL = "AVM re-run (comparables or BUA changed since it ran)"
 EVIDENCE_LABEL = f"{MIN_COMPARABLES} comparables ticked for the report"
 # Statuses past Scheduling: its tab counts as done there.
 PAST_SCHEDULING = {
@@ -306,6 +308,9 @@ def visibility_context(job) -> dict:
     context["job"] = {"status": job.status}
     # The Evidence tab is complete once a comparable is ticked for the report (QA #17).
     context["comparables"] = {"selected": job.job_comparables.filter(selected=True).count()}
+    from apps.evidence.service import avm_check  # the evidence app depends on this one
+
+    context["avm"] = avm_check(job)
     bank = job.bank
     context["bank"] = {"name": job.organisation_name, "rules": (bank.rules if bank else None) or {}}
     return context
@@ -353,6 +358,13 @@ def tab_completion(tab_key: str, context: dict) -> dict:
         ticked = context.get("comparables", {}).get("selected") or 0
         if ticked < MIN_COMPARABLES:
             missing.append(f"{EVIDENCE_LABEL} ({ticked} so far)")
+        avm = context.get("avm") or {}
+        if ticked >= MIN_COMPARABLES:
+            required.append(AVM_LABEL)
+            if not avm.get("run_id"):
+                missing.append(AVM_LABEL)
+            elif avm.get("stale"):
+                missing.append(AVM_STALE_LABEL)
     if tab_key == "scheduling":
         status = context.get("job", {}).get("status")
         if status in PAST_SCHEDULING:
@@ -952,11 +964,12 @@ def accept_reviewer_edits(job_id: int, user) -> int:
 def _log_call(job, scheduling, user, cleaned) -> None:
     """Each save on Scheduling is one call attempt in the log; a booked date
     also becomes the inspection date if none is entered yet (CRM feedback SC-04)."""
-    if not {"call_status", "call_remark", "inspection_booked_at"} & cleaned.keys():
+    if not {"call_status", "call_remark", "inspection_booked_at", "call_back_at"} & cleaned.keys():
         return
     booked = scheduling.inspection_booked_at if scheduling.call_status == "answered_scheduled" else None
+    call_back = scheduling.call_back_at if scheduling.call_status in ("answered_not_scheduled", "utc") else None
     CallAttempt.objects.create(job=job, status=scheduling.call_status, remark=scheduling.call_remark,
-                               booked_for=booked, by=user)
+                               booked_for=booked, call_back_at=call_back, by=user)
     if booked:
         inspection = job.inspection
         if inspection.inspection_date is None:

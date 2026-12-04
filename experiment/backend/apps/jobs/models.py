@@ -680,6 +680,8 @@ class SchedulingData(JobTabData):
     call_status = models.CharField(max_length=30, choices=CALL_STATUS_CHOICES, default=NOT_CALLED)
     call_remark = models.TextField(blank=True)
     inspection_booked_at = models.DateTimeField(null=True, blank=True)
+    # Optional: when to try the contact again; due ones show on the Dashboard.
+    call_back_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"SchedulingData<{self.job}>"
@@ -724,6 +726,7 @@ class CallAttempt(models.Model):
     status = models.CharField(max_length=30, choices=SchedulingData.CALL_STATUS_CHOICES)
     remark = models.TextField(blank=True)
     booked_for = models.DateTimeField(null=True, blank=True)
+    call_back_at = models.DateTimeField(null=True, blank=True)
     by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                            related_name="+")
     at = models.DateTimeField(auto_now_add=True)
@@ -930,6 +933,9 @@ class ValuationData(JobTabData):
     CAPACITY_CHOICES = [("external", "External"), ("internal", "Internal")]
 
     job = models.OneToOneField(Job, on_delete=models.CASCADE, related_name="valuation")
+    # Why the Market Value departs from the AVM by more than
+    # settings.AVM_DEVIATION_THRESHOLD_PCT (CLAUDE.md §6).
+    avm_deviation_reason = models.TextField(blank=True)
     interest_valued = models.CharField(max_length=60, blank=True)
     lease_expiry = models.DateField(null=True, blank=True)
     acquisition_method = models.CharField(max_length=30, blank=True)

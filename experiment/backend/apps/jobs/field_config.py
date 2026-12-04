@@ -33,7 +33,7 @@ NOT_PLOT_BEARING = {"field": "summary.property_category", "op": "not_in", "value
 
 def field(key, label, type, *, required=False, default=None, options_key=None,
           visible_if=None, calculated=False, help_text="", free_text=False, dropdown=False,
-          append=False, custom=False):
+          append=False, custom=False, group=""):
     assert type in FIELD_TYPES, f"unknown field type {type!r} for {key}"
     return {
         "key": key,
@@ -55,6 +55,8 @@ def field(key, label, type, *, required=False, default=None, options_key=None,
         # Multiselects: anything not in the list can be typed in and is
         # printed as typed (CRM feedback IN-04, VL-03).
         "custom": custom,
+        # Fields are shown under a headed section per group (the tab's `groups`).
+        "group": group,
     }
 
 
@@ -65,32 +67,43 @@ TABS = [
         "label": "Instructions",
         "stage": "setup",
         "order": 1,
+        "groups": [
+            {"key": "client", "label": "Client"},
+            {"key": "references", "label": "References and dates"},
+            {"key": "contact", "label": "Contact for access"},
+            {"key": "conflict", "label": "Conflict of interest"},
+            {"key": "responsibility", "label": "Signing valuer"},
+        ],
         "fields": [
             field("purpose", "Purpose", "select", required=True, options_key="purpose",
-                  default="mortgage_security"),
+                  default="mortgage_security", group="client"),
             field("bank", "Bank / Organisation", "select", required=True, options_key="bank",
-                  visible_if=MORTGAGE),
+                  visible_if=MORTGAGE, group="client"),
             field("bank_reference_no", "Bank Reference No.", "text", visible_if=MORTGAGE,
-                  help_text="Filled in from the bank's code when the bank is picked; edit if needed."),
+                  help_text="Filled in from the bank's code when the bank is picked; edit if needed.", group="client"),
             field("mortgage_type", "Mortgage Type", "select", options_key="mortgage_type", visible_if=MORTGAGE,
-                  help_text="Whether the mortgage is for a new purchase or a refinance."),
+                  help_text="Whether the mortgage is for a new purchase or a refinance.", group="client"),
             field("client_name", "Organisation / Client name", "text", required=True,
-                  visible_if={"field": "instructions.purpose", "op": "in", "value": NON_BANK_PURPOSES}),
+                  visible_if={"field": "instructions.purpose", "op": "in", "value": NON_BANK_PURPOSES}, group="client"),
             field("billing_address", "Billing address", "textarea",
-                  help_text="Auto-filled from the Bank master once the SLA is signed."),
-            field("bayut_internal_reference_no", "Bayut Internal Reference No.", "text", calculated=True),
-            field("date_time_request_received", "Date/Time request received", "datetime"),
-            field("date_of_instruction", "Date of Instruction", "date", required=True),
-            field("contact_name", "Contact name", "text", help_text="Who to call for access."),
+                  help_text="Auto-filled from the Bank master once the SLA is signed.", group="client"),
+            field("bayut_internal_reference_no", "Bayut Internal Reference No.", "text", calculated=True,
+                  group="references"),
+            field("date_time_request_received", "Date/Time request received", "datetime", group="references"),
+            field("date_of_instruction", "Date of Instruction", "date", required=True, group="references"),
+            field("contact_name", "Contact name", "text", help_text="Who to call for access.", group="contact"),
             field("contact_role", "Contact is", "select", options_key="contact_role",
-                  help_text="Whether the contact is the owner, the applicant or someone else."),
-            field("contact_number", "Contact number", "text"),
+                  help_text="Whether the contact is the owner, the applicant or someone else.", group="contact"),
+            field("contact_number", "Contact number", "text", group="contact"),
             # Conflict of interest (CRM feedback LG-01).
-            field("coi_suggestion", "COI suggestion", "text", calculated=True,
-                  help_text="From instructions in the last 12 months for this property."),
-            field("coi_check", "COI Check", "select", required=True, options_key="coi_check",
-                  help_text="Yes needs the client's consent (proof) uploaded before Setup can finish."),
-            field("coi_confirmed", "COI confirmed", "text", calculated=True),
+            field("coi_suggestion", "Conflict of interest (COI) suggestion", "text", calculated=True,
+                  help_text="From instructions in the last 12 months for this property.", group="conflict"),
+            field("coi_check", "Conflict of interest (COI) check", "select", required=True, options_key="coi_check",
+                  help_text="Yes if any earlier instruction is a real conflict; Yes needs the client's written consent "
+                            "uploaded before Setup can finish.", group="conflict"),
+            field("coi_confirmed", "COI answered by", "text", calculated=True, group="conflict"),
+            field("registered_valuer", "Registered Valuer", "user", required=True,
+                  help_text="The signing valuer.", group="responsibility"),
         ],
     },
     {
@@ -98,34 +111,39 @@ TABS = [
         "label": "Property Address",
         "stage": "setup",
         "order": 2,
+        "groups": [
+            {"key": "location", "label": "Location"},
+            {"key": "parties", "label": "Parties"},
+            {"key": "title_document", "label": "Title document"},
+        ],
         "fields": [
-            field("unit_number", "Unit Number", "text"),
+            field("unit_number", "Unit Number", "text", group="location"),
             field("building_name", "Building Name", "text",
-                  help_text="Villa community name for villas."),
-            field("community_name", "Community Name", "select", options_key="community", free_text=True),
-            field("latitude", "Latitude", "decimal"),
-            field("longitude", "Longitude", "decimal"),
-            field("applicant_name", "Applicant name(s)", "names", required=True),
-            field("ownership_name", "Owner name(s)", "names"),
-            field("registered_valuer", "Registered Valuer", "user", required=True,
-                  help_text="The signing valuer."),
-            field("title_doc_type", "Title Document", "select", options_key="title_doc_type"),
+                  help_text="Villa community name for villas.", group="location"),
+            field("community_name", "Community Name", "select", options_key="community", free_text=True,
+                  group="location"),
+            field("latitude", "Latitude", "decimal", group="location"),
+            field("longitude", "Longitude", "decimal", group="location"),
+            field("applicant_name", "Applicant name(s)", "names", required=True, group="parties"),
+            field("ownership_name", "Owner name(s)", "names", group="parties"),
+            field("title_doc_type", "Title Document", "select", options_key="title_doc_type", group="title_document"),
             field("title_deed_no", "Title Deed No.", "text",
-                  visible_if={"field": "address.title_doc_type", "op": "eq", "value": "title_deed"}),
+                  visible_if={"field": "address.title_doc_type", "op": "eq", "value": "title_deed"},
+                  group="title_document"),
             field("oqood_no", "Oqood No.", "text",
-                  visible_if={"field": "address.title_doc_type", "op": "eq", "value": "oqood"}),
-            field("title_doc_property_no", "Property No. as per document", "text"),
-            field("title_doc_plot_no", "Plot No. as per document", "text"),
-            field("title_doc_municipality_no", "Municipality No. as per document", "text"),
-            field("title_doc_building_no", "Building No. as per document", "text"),
+                  visible_if={"field": "address.title_doc_type", "op": "eq", "value": "oqood"}, group="title_document"),
+            field("title_doc_property_no", "Property No. as per document", "text", group="title_document"),
+            field("title_doc_plot_no", "Plot No. as per document", "text", group="title_document"),
+            field("title_doc_municipality_no", "Municipality No. as per document", "text", group="title_document"),
+            field("title_doc_building_no", "Building No. as per document", "text", group="title_document"),
             field("title_doc_building_name", "Building Name as per document", "text",
-                  help_text="Leave blank if it matches the Building Name above."),
+                  help_text="Leave blank if it matches the Building Name above.", group="title_document"),
             field("title_doc_community_name", "Community Name as per document", "text",
-                  help_text="Leave blank if it matches the Community Name above."),
+                  help_text="Leave blank if it matches the Community Name above.", group="title_document"),
             field("title_doc_emirate", "Emirate", "select", options_key="emirate", default="Dubai",
-                  free_text=True, dropdown=True),
+                  free_text=True, dropdown=True, group="title_document"),
             field("address_as_per_document", "Address as per document", "textarea", calculated=True,
-                  help_text="Printed as the property's address on the report."),
+                  help_text="Printed as the property's address on the report.", group="title_document"),
         ],
     },
     # --- Scheduling (inspector): booking the inspection (CRM feedback SC-01..04) ---------
@@ -142,12 +160,16 @@ TABS = [
             field("contact_number", "POC phone", "text", calculated=True),
             field("map_link", "Map link", "text", calculated=True,
                   help_text="From the coordinates on Property Address."),
-            field("call_status", "Call status", "select", required=True, options_key="call_status"),
-            field("call_remark", "Remark", "textarea", required=True,
+            field("call_status", "Call status", "select", options_key="call_status"),
+            field("call_remark", "Remark", "textarea",
                   visible_if={"field": "scheduling.call_status", "op": "in",
                               "value": ["answered_not_scheduled", "utc"]},
                   help_text="Why it isn't booked yet, or when to call back."),
-            field("inspection_booked_at", "Inspection date and time", "datetime", required=True,
+            field("call_back_at", "Call back on", "datetime",
+                  visible_if={"field": "scheduling.call_status", "op": "in",
+                              "value": ["answered_not_scheduled", "utc"]},
+                  help_text="Optional: when to try the contact again. Shown on the Dashboard when it falls due."),
+            field("inspection_booked_at", "Inspection date and time", "datetime",
                   visible_if={"field": "scheduling.call_status", "op": "eq", "value": "answered_scheduled"},
                   help_text="Saving it moves the job to Inspection."),
         ],
@@ -317,6 +339,10 @@ TABS = [
             field("market_value", "Market Value (AED)", "decimal", required=True),
             field("market_value_rate_per_sqft", "Market Value rate (AED/sqft)", "decimal", calculated=True,
                   help_text="= Market Value ÷ BUA sqft"),
+            field("avm_deviation_reason", "Reason the Market Value differs from the AVM", "textarea", required=True,
+                  visible_if={"field": "avm.over_threshold", "op": "is_true"},
+                  help_text="Needed when the Market Value is more than the firm's threshold away from the AVM's "
+                            "suggested value. Kept on the job for the reviewer; not printed in the report."),
             field("market_rent", "Market Rent (AED p.a.)", "text",
                   help_text="One figure (40,000) or a range (30,000-50,000)."),
             field("reinstatement_note", "Reinstatement cost", "library", options_key="reinstatement",
@@ -345,9 +371,10 @@ TABS = [
 # (apps.reports.context honours the keys). Marked on each field as `report`
 # ("always" / "derived" / "optional") and `report_optional`.
 REPORT_ALWAYS = {
-    "instructions": {"purpose", "bank", "client_name", "billing_address", "date_of_instruction"},
+    "instructions": {"purpose", "bank", "client_name", "billing_address", "date_of_instruction",
+                     "registered_valuer"},
     "address": {
-        "unit_number", "building_name", "community_name", "applicant_name", "registered_valuer",
+        "unit_number", "building_name", "community_name", "applicant_name",
         "title_doc_type", "title_doc_property_no", "title_doc_plot_no", "title_doc_municipality_no",
         "title_doc_building_no", "title_doc_building_name", "title_doc_community_name", "title_doc_emirate",
     },
@@ -358,9 +385,16 @@ REPORT_ALWAYS = {
     "valuation": {"valuation_date", "basis_of_valuation", "valuation_approaches", "market_value", "disclosure"},
 }
 REPORT_TABS = ("instructions", "address", "checklist", "summary", "inspection", "location", "valuation")
+# Internal to the job: never printed, and not offered in the include-in-report step.
+REPORT_INTERNAL = {"valuation": {"avm_deviation_reason"}}
 REPORT_OPTIONAL: dict[str, list[str]] = {}
 for _tab in TABS:
+    _tab.setdefault("groups", [])
     for _field in _tab["fields"]:
+        if _field["key"] in REPORT_INTERNAL.get(_tab["key"], ()):
+            _field["report"] = "internal"
+            _field["report_optional"] = False
+            continue
         if _field["calculated"]:
             _field["report"] = "derived"
         elif _field["key"] in REPORT_ALWAYS.get(_tab["key"], ()) or _tab["key"] not in REPORT_TABS:
@@ -391,7 +425,7 @@ TOOLTIPS = {
     "date_time_request_received": "When the bank's request arrived; turnaround is measured from here.",
     "date_of_instruction": "The date on the bank's instruction.",
     "contact_number": "Number to call to arrange access.",
-    "coi_confirmed": "Who answered the COI check, and when.",
+    "coi_confirmed": "Who answered the conflict of interest check, and when.",
     "unit_number": "Unit or villa number as on the ground.",
     "community_name": "Master community, e.g. Dubai Marina or JVC.",
     "latitude": "From Google Maps (decimal degrees). Drives the report map and GPS.",

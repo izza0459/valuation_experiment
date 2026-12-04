@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
@@ -78,6 +79,52 @@ def describe_run(run: AVMRun | None) -> dict | None:
         "workings": run.workings,
         "created_at": run.created_at,
         "created_by": str(run.created_by) if run.created_by else "",
+        "inputs": run.inputs,
+    }
+
+
+def avm_check(job, market_value=None) -> dict:
+    """Where the job stands against its AVM: whether a current run exists and
+    whether the Market Value is further from it than the firm's threshold."""
+    threshold = Decimal(str(settings.AVM_DEVIATION_THRESHOLD_PCT))
+    run = job.avm_runs.filter(job_version=job.version).first()
+    ticked_ids = sorted(job.job_comparables.filter(selected=True).values_list("comparable_id", flat=True))
+    bua_sqft = getattr(getattr(job, "valuation", None), "bua_sqft", None)
+    if market_value is None:
+        market_value = getattr(getattr(job, "valuation", None), "market_value", None)
+
+    stale_reasons = []
+    if run is not None:
+        if sorted((run.inputs or {}).get("comparable_ids", [])) != ticked_ids:
+            stale_reasons.append("The ticked comparables changed since it ran.")
+        try:
+            ran_bua = Decimal(str((run.workings or {}).get("subject_bua_sqft")))
+        except (InvalidOperation, TypeError):
+            ran_bua = None
+        if bua_sqft is None or ran_bua is None or ran_bua != Decimal(bua_sqft):
+            stale_reasons.append("The BUA changed since it ran.")
+
+    deviation = None
+    over = False
+    if run is not None and run.suggested_value and market_value not in (None, ""):
+        deviation = (Decimal(market_value) - run.suggested_value) / run.suggested_value * 100
+        over = abs(deviation) > threshold
+
+    def money(value):
+        return f"{value:.2f}" if value is not None else None
+
+    return {
+        "threshold_pct": str(threshold),
+        "run_id": run.id if run else None,
+        "suggested_value": money(run.suggested_value) if run else None,
+        "low_value": money(run.low_value) if run else None,
+        "high_value": money(run.high_value) if run else None,
+        "ticked": len(ticked_ids),
+        "stale": bool(stale_reasons),
+        "stale_reasons": stale_reasons,
+        "market_value": money(Decimal(market_value)) if market_value not in (None, "") else None,
+        "deviation_pct": str(deviation.quantize(Decimal("0.1"))) if deviation is not None else None,
+        "over_threshold": over,
     }
 
 
@@ -86,6 +133,8 @@ def evidence_state(job) -> dict:
     return {
         "comparables": [describe(link) for link in links],
         "avm": describe_run(job.avm_runs.filter(job_version=job.version).first()),
+        "threshold_pct": str(settings.AVM_DEVIATION_THRESHOLD_PCT),
+        "check": avm_check(job),
         "sources": [{"value": v, "label": label} for v, label in Comparable.SOURCE_CHOICES
                     if v in Comparable.ENTRY_SOURCES],
         "statuses": [{"value": v, "label": label} for v, label in Comparable.STATUS_CHOICES],
