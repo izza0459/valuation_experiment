@@ -10,10 +10,11 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Icon, Input, Select, Textarea } from "@/design-system";
+import { Button, Dialog, Icon, Input, Select, Textarea } from "@/design-system";
 import { ApiError, apiFetch } from "@/lib/api";
+import { type AvmCheck, useJob } from "@/lib/jobs";
 import { aed, formatDate } from "./format";
-import { Banner, Conf, Tip } from "./ui";
+import { Banner, Conf, RangeBar, Tip } from "./ui";
 
 type Comparable = {
   id: number;
@@ -56,7 +57,7 @@ type AvmRun = {
     range_basis: string;
     spread_pct: string;
     formula: string;
-    comparables: { id: number; label: string; aed_per_sqft: string }[];
+    comparables: { id: number; label: string; aed_per_sqft: string; price_aed: string; bua_sqft: string }[];
     market_value?: string;
     deviation_pct?: string;
     deviation_over_threshold?: boolean;
@@ -64,7 +65,7 @@ type AvmRun = {
 };
 
 type Choice = { value: string; label: string };
-type EvidenceState = { comparables: Comparable[]; avm: AvmRun | null; sources: Choice[]; statuses?: Choice[]; plot_bearing?: boolean };
+type EvidenceState = { comparables: Comparable[]; avm: AvmRun | null; sources: Choice[]; statuses?: Choice[]; plot_bearing?: boolean; threshold_pct?: string; check?: AvmCheck };
 
 /** Until the API sends its list (an older server): the two original statuses. */
 const STATUSES: Choice[] = [
@@ -102,7 +103,7 @@ function failure(err: unknown): { message: string; errors: Record<string, string
 export function EvidenceTab({ jobId, canEdit, readOnlyReason }: { jobId: string; canEdit: boolean; readOnlyReason: string }) {
   const qc = useQueryClient();
   const key = ["job-evidence", jobId];
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: key,
     queryFn: () => apiFetch<EvidenceState>(`/api/jobs/${jobId}/evidence/`),
   });
@@ -133,7 +134,17 @@ export function EvidenceTab({ jobId, canEdit, readOnlyReason }: { jobId: string;
   }
 
   if (isLoading) return <div className="skel" style={{ height: 200 }} />;
-  if (isError || !data) return <div style={{ color: "var(--text-error)" }}>Could not load the evidence.</div>;
+  if (isError || !data)
+    return (
+      <Banner tone="red" icon="circle-alert">
+        <div className="row wrap" style={{ gap: 10, justifyContent: "space-between" }}>
+          <span>Could not load the evidence.</span>
+          <Button size="sm" variant="outline" onClick={() => void refetch()}>
+            Retry
+          </Button>
+        </div>
+      </Banner>
+    );
 
   const ticked = data.comparables.filter((c) => c.selected).length;
   const unused = data.comparables.filter((c) => !c.selected);
@@ -155,7 +166,7 @@ export function EvidenceTab({ jobId, canEdit, readOnlyReason }: { jobId: string;
         </Banner>
       )}
 
-      <AvmCard jobId={jobId} run={data.avm} ticked={ticked} canEdit={canEdit} onRun={refresh} />
+      <AvmCard jobId={jobId} run={data.avm} ticked={ticked} canEdit={canEdit} onRun={refresh} check={data.check} threshold={data.threshold_pct} />
 
       <div>
         <div className="row wrap" style={{ justifyContent: "space-between", gap: 10, marginBottom: 10 }}>
@@ -222,7 +233,7 @@ export function EvidenceTab({ jobId, canEdit, readOnlyReason }: { jobId: string;
                     <th style={{ padding: 8 }}>In report</th>
                     <th style={{ padding: 8 }}>Building / community</th>
                     <th style={{ padding: 8 }}>Type · floor · view</th>
-                    <th style={{ padding: 8, textAlign: "right" }}>BUA (sqm)</th>
+                    <th style={{ padding: 8, textAlign: "right" }}>BUA</th>
                     {data.plot_bearing && <th style={{ padding: 8, textAlign: "right" }}>Plot (sqm)</th>}
                     {data.plot_bearing && <th style={{ padding: 8, textAlign: "right" }}>Plot (sqft)</th>}
                     <th style={{ padding: 8, textAlign: "right" }}>Price (AED)</th>
@@ -233,22 +244,23 @@ export function EvidenceTab({ jobId, canEdit, readOnlyReason }: { jobId: string;
                 </thead>
                 <tbody>
                   {shown.map((c) => (
-                    <tr key={c.id} style={{ borderTop: "1px solid var(--border-divider)", opacity: c.selected ? 1 : 0.55 }}>
+                    <tr key={c.id} style={{ borderTop: "1px solid var(--border-divider)", background: c.selected ? undefined : "var(--surface-subtle)" }}>
                       <td style={{ padding: 8 }}>
                         <input
                           type="checkbox"
                           checked={c.selected}
                           disabled={!canEdit}
-                          aria-label="Include in report"
+                          aria-label={includeLabel(c)}
                           onChange={(e) => toggle(c, e.target.checked)}
                         />
+                        {!c.selected && <NotInReport />}
                       </td>
                       <td style={{ padding: 8 }} title={c.notes || undefined}>
                         {[c.building_name, c.community_name].filter(Boolean).join(", ") || "—"}
                         {c.notes && <Icon name="message-square" size={13} color="var(--text-muted)" />}
                       </td>
                       <td style={{ padding: 8 }}>{describe(c)}</td>
-                      <td className="num" style={{ padding: 8, textAlign: "right" }}>{num(c.bua_sqm ?? null)}</td>
+                      <td className="num" style={{ padding: 8, textAlign: "right", whiteSpace: "nowrap" }}>{bua(c)}</td>
                       {data.plot_bearing && <td className="num" style={{ padding: 8, textAlign: "right" }}>{num(c.plot_area_sqm ?? null)}</td>}
                       {data.plot_bearing && <td className="num" style={{ padding: 8, textAlign: "right" }}>{num(c.plot_area_sqft ?? null)}</td>}
                       <td className="num" style={{ padding: 8, textAlign: "right" }}>{num(c.price_aed)}</td>
@@ -260,7 +272,7 @@ export function EvidenceTab({ jobId, canEdit, readOnlyReason }: { jobId: string;
                         </div>
                         <Source c={c} />
                       </td>
-                      <td style={{ padding: 8 }}>{canEdit && <RemoveButton onClick={() => remove(c)} />}</td>
+                      <td style={{ padding: 0 }}>{canEdit && <RemoveButton c={c} onClick={() => remove(c)} />}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -282,6 +294,15 @@ export function EvidenceTab({ jobId, canEdit, readOnlyReason }: { jobId: string;
   );
 }
 
+const label = (c: Comparable) => [c.building_name, c.community_name].filter(Boolean).join(", ") || "comparable";
+const includeLabel = (c: Comparable) => `Include ${label(c)}, AED ${num(c.price_aed)}, in the report`;
+const bua = (c: Comparable) =>
+  c.bua_sqm ? `${Number(c.bua_sqm).toLocaleString("en-US", { maximumFractionDigits: 2 })} sqm (${num(c.bua_sqft)} sqft)` : "—";
+
+function NotInReport() {
+  return <span style={{ display: "block", fontSize: 12, color: "var(--text-muted)", fontWeight: 400 }}>Not in report</span>;
+}
+
 const describe = (c: Comparable) =>
   [[c.beds !== null ? `${c.beds} BR` : "", c.property_type].filter(Boolean).join(" "), c.floor, c.view]
     .filter(Boolean)
@@ -297,13 +318,13 @@ function Source({ c }: { c: Comparable }) {
   );
 }
 
-function RemoveButton({ onClick }: { onClick: () => void }) {
+function RemoveButton({ c, onClick }: { c: Comparable; onClick: () => void }) {
   return (
     <button
       type="button"
-      aria-label="Remove comparable"
+      aria-label={`Remove ${label(c)}`}
       onClick={onClick}
-      style={{ border: 0, background: "none", cursor: "pointer", padding: 4, minHeight: 0, display: "flex" }}
+      style={{ border: 0, background: "none", cursor: "pointer", padding: 0, width: 44, height: 44, minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center" }}
     >
       <Icon name="trash-2" size={16} color="var(--text-muted)" />
     </button>
@@ -331,14 +352,14 @@ function CompCard({
         padding: "10px 12px",
         border: "1px solid var(--border-subtle)",
         borderRadius: 10,
-        opacity: c.selected ? 1 : 0.6,
+        background: c.selected ? undefined : "var(--surface-subtle)",
       }}
     >
       <input
         type="checkbox"
         checked={c.selected}
         disabled={!canEdit}
-        aria-label="Include in report"
+        aria-label={includeLabel(c)}
         onChange={(e) => onToggle(c, e.target.checked)}
         style={{ marginTop: 3, width: 18, height: 18 }}
       />
@@ -346,16 +367,17 @@ function CompCard({
         <div style={{ fontSize: 14, fontWeight: 700, overflowWrap: "anywhere" }}>
           {[c.building_name, c.community_name].filter(Boolean).join(", ") || "—"}
         </div>
+        {!c.selected && <NotInReport />}
         <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>{describe(c)}</div>
         <div className="num" style={{ fontSize: 14, marginTop: 2 }}>
-          AED {num(c.price_aed)} · {num(c.bua_sqm ?? null)} sqm · <b>{num(c.aed_per_sqft)}</b>/sqft
+          AED {num(c.price_aed)} · {bua(c)} · <b>{num(c.aed_per_sqft)}</b>/sqft
         </div>
         <div style={{ fontSize: 13, color: "var(--text-muted)" }}>
           {statusLabel(c)}
           {c.transaction_date ? ` ${formatDate(c.transaction_date)}` : ""} · <Source c={c} />
         </div>
       </div>
-      {canEdit ? <RemoveButton onClick={() => onRemove(c)} /> : <span />}
+      {canEdit ? <RemoveButton c={c} onClick={() => onRemove(c)} /> : <span />}
     </div>
   );
 }
@@ -532,23 +554,41 @@ function AddForm({
   );
 }
 
+const rate0 = (v: string | number) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 0 });
+
 function AvmCard({
   jobId,
   run,
   ticked,
   canEdit,
   onRun,
+  check,
+  threshold,
 }: {
   jobId: string;
   run: AvmRun | null;
   ticked: number;
   canEdit: boolean;
   onRun: () => void;
+  check?: AvmCheck;
+  threshold?: string;
 }) {
+  const qc = useQueryClient();
+  const { data: job } = useJob(jobId);
+  const valuation = job?.tabs.valuation;
+  const savedMv = valuation?.values.market_value as string | number | null | undefined;
+  const mvNum = savedMv === undefined || savedMv === null || savedMv === "" ? null : Number(savedMv);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showWorkings, setShowWorkings] = useState(false);
+  const [replacing, setReplacing] = useState(false);
+  const [using, setUsing] = useState(false);
   const confidence = run ? ((run.confidence[0].toUpperCase() + run.confidence.slice(1)) as "High" | "Medium" | "Low") : null;
+  const stale = Boolean(check?.stale);
+  const t = threshold ?? check?.threshold_pct;
+  const suggested = run ? Number(run.suggested_value) : null;
+  const dev = suggested && mvNum ? ((mvNum - suggested) / suggested) * 100 : null;
+  const over = dev !== null && t !== undefined && Math.abs(dev) > Number(t);
 
   async function runAvm() {
     setBusy(true);
@@ -564,21 +604,67 @@ function AvmCard({
     }
   }
 
+  async function applySuggested() {
+    if (!run || !valuation) return;
+    setUsing(true);
+    setError(null);
+    try {
+      await apiFetch(`/api/jobs/${jobId}/tabs/valuation/`, {
+        method: "PATCH",
+        body: JSON.stringify({ values: { market_value: run.suggested_value }, base_version: valuation.version }),
+      });
+      setReplacing(false);
+      await Promise.all([qc.invalidateQueries({ queryKey: ["jobs", jobId] }), qc.invalidateQueries({ queryKey: ["job-evidence", jobId] })]);
+    } catch (err) {
+      setReplacing(false);
+      setError(err instanceof ApiError && err.status === 409 ? "Someone saved the Valuation tab first. Reload to see their value." : failure(err).message);
+    } finally {
+      setUsing(false);
+    }
+  }
+
+  const onUse = () => {
+    if (mvNum !== null && mvNum !== suggested) setReplacing(true);
+    else if (mvNum === null) void applySuggested();
+  };
+
+  const rows = run
+    ? run.workings.comparables.map((c) => {
+        const r = Number(c.aed_per_sqft);
+        const med = Number(run.workings.median_aed_per_sqft);
+        const d = med ? ((r - med) / med) * 100 : 0;
+        return { c, r, d, outlier: Math.abs(d) > 20 };
+      })
+    : [];
+  const lo = run ? Number(run.low_value) : 0;
+  const hi = run ? Number(run.high_value) : 0;
+  const barMin = Math.min(lo * 0.85, mvNum ?? Infinity);
+  const barMax = Math.max(hi * 1.15, mvNum ?? -Infinity);
+  const th = { padding: "6px 8px", fontWeight: 400 } as const;
+
   return (
     <div className="card" style={{ padding: 18, display: "grid", gap: 12, background: "var(--surface-subtle)" }}>
       <div className="row wrap" style={{ justifyContent: "space-between", gap: 10 }}>
         <div className="row" style={{ minWidth: 0, flex: "1 1 240px", gap: 6 }}>
           <div style={{ fontSize: 16 }}>Suggested value (AVM)</div>
           <Tip text={`Median AED/sqft of the ${ticked} ticked comparable${ticked === 1 ? "" : "s"} × the subject's BUA. You set and sign the final value.`} />
+          {stale && (
+            <span style={{ fontSize: 12, padding: "2px 8px", borderRadius: 10, background: "var(--amber-50)", color: "var(--amber-600)" }}>Out of date</span>
+          )}
         </div>
         {canEdit && (
-          <Button size="sm" variant={run ? "outline" : "primary"} disabled={busy || ticked === 0} onClick={() => void runAvm()}>
-            {busy ? "Running…" : run ? "Run again" : "Run AVM"}
+          <Button size="sm" variant={run && !stale ? "outline" : "primary"} disabled={busy || ticked === 0} onClick={() => void runAvm()}>
+            {busy ? "Running…" : run ? (stale ? "Re-run AVM" : "Run again") : "Run AVM"}
           </Button>
         )}
       </div>
 
-      {error && <div style={{ fontSize: 13, color: "var(--text-error)" }}>{error}</div>}
+      {stale && check && <div style={{ fontSize: 14, color: "var(--amber-600)" }}>{check.stale_reasons.join(" ")}</div>}
+      {error && (
+        <div role="alert" style={{ fontSize: 13, color: "var(--text-error)" }}>
+          {error}
+        </div>
+      )}
 
       {run ? (
         <>
@@ -586,6 +672,11 @@ function AvmCard({
             <div>
               <div style={{ fontSize: 12, color: "var(--text-muted)" }}>SUGGESTED</div>
               <div style={{ fontSize: 24 }}>{aed(run.suggested_value)}</div>
+              {valuation?.can_edit && (
+                <Button size="sm" variant="outline" disabled={using} onClick={onUse}>
+                  {using ? "Saving…" : "Use as Market Value"}
+                </Button>
+              )}
             </div>
             <div>
               <div style={{ fontSize: 12, color: "var(--text-muted)" }}>RANGE</div>
@@ -595,7 +686,7 @@ function AvmCard({
             </div>
             <div>
               <div style={{ fontSize: 12, color: "var(--text-muted)" }}>AED / SQFT</div>
-              <div style={{ fontSize: 16 }}>{Number(run.aed_per_sqft).toLocaleString("en-US", { maximumFractionDigits: 0 })}</div>
+              <div style={{ fontSize: 16 }}>{rate0(run.aed_per_sqft)}</div>
             </div>
             <div>
               <div style={{ fontSize: 12, color: "var(--text-muted)" }}>CONFIDENCE</div>
@@ -603,12 +694,16 @@ function AvmCard({
             </div>
           </div>
 
-          {run.workings.deviation_pct && (
-            <div style={{ fontSize: 14, color: run.workings.deviation_over_threshold ? "var(--text-error)" : "var(--text-secondary)" }}>
-              Your market value ({aed(run.workings.market_value)}) is {run.workings.deviation_pct}% from the suggestion
-              {run.workings.deviation_over_threshold ? ": more than the 10% the firm allows without a reason." : "."}
-            </div>
-          )}
+          {dev !== null && t !== undefined && mvNum !== null &&
+            (over ? (
+              <Banner tone="amber" icon="triangle-alert">
+                Your Market Value ({aed(mvNum)}) is {Math.abs(dev).toFixed(1)}% {dev > 0 ? "above" : "below"} the suggestion: more than the {t}% allowed without a reason. Add the reason on the Valuation tab.
+              </Banner>
+            ) : (
+              <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
+                Your Market Value ({aed(mvNum)}) is {Math.abs(dev).toFixed(1)}% {dev > 0 ? "above" : "below"} the suggestion.
+              </div>
+            ))}
 
           <div>
             <button
@@ -619,16 +714,39 @@ function AvmCard({
               {showWorkings ? "Hide the workings" : "Show the workings"}
             </button>
             {showWorkings && (
-              <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 8, display: "grid", gap: 4 }}>
-                {run.workings.comparables.map((c) => (
-                  <div key={c.id}>
-                    {c.label}: AED {Number(c.aed_per_sqft).toLocaleString("en-US", { maximumFractionDigits: 0 })} / sqft
-                  </div>
-                ))}
+              <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 8, display: "grid", gap: 8 }}>
+                <div style={{ overflowX: "auto" }}>
+                  <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+                    <thead>
+                      <tr style={{ textAlign: "left", color: "var(--text-muted)" }}>
+                        <th style={th}>Comparable</th>
+                        <th style={{ ...th, textAlign: "right" }}>Price (AED)</th>
+                        <th style={{ ...th, textAlign: "right" }}>BUA (sqft)</th>
+                        <th style={{ ...th, textAlign: "right" }}>AED/sqft</th>
+                        <th style={{ ...th, textAlign: "right" }}>vs median (%)</th>
+                        <th style={th}>Flag</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map(({ c, r, d, outlier }) => (
+                        <tr key={c.id} style={{ borderTop: "1px solid var(--border-divider)" }}>
+                          <td style={th}>{c.label}</td>
+                          <td className="num" style={{ ...th, textAlign: "right" }}>{rate0(c.price_aed)}</td>
+                          <td className="num" style={{ ...th, textAlign: "right" }}>{rate0(c.bua_sqft)}</td>
+                          <td className="num" style={{ ...th, textAlign: "right" }}>{rate0(r)}</td>
+                          <td className="num" style={{ ...th, textAlign: "right" }}>
+                            {d > 0 ? "+" : ""}
+                            {d.toFixed(1)}
+                          </td>
+                          <td style={th}>{outlier ? "Outlier" : ""}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <RangeBar lo={lo} hi={hi} avm={suggested} mv={mvNum} min={barMin} max={barMax} />
                 <div>
-                  Median {Number(run.workings.median_aed_per_sqft).toLocaleString("en-US", { maximumFractionDigits: 0 })} ×{" "}
-                  {Number(run.workings.subject_bua_sqft).toLocaleString("en-US")} sqft; range from the {run.workings.range_basis}{" "}
-                  (spread {run.workings.spread_pct}%).
+                  Median {rate0(run.workings.median_aed_per_sqft)} × {Number(run.workings.subject_bua_sqft).toLocaleString("en-US")} sqft; range from the {run.workings.range_basis} (spread {run.workings.spread_pct}%).
                 </div>
                 <div>{run.workings.formula}. No adjustments applied yet.</div>
                 <div style={{ color: "var(--text-muted)" }}>
@@ -639,8 +757,27 @@ function AvmCard({
           </div>
         </>
       ) : (
-        <div style={{ fontSize: 14, color: "var(--text-muted)" }}>Not run yet. Add and tick comparables, then run it.</div>
+        <div style={{ fontSize: 14, color: "var(--text-muted)" }}>
+          Tick at least 3 comparables with a price and a BUA, then run the AVM. {ticked} ticked so far.
+        </div>
       )}
+
+      <Dialog
+        open={replacing}
+        title={`Replace AED ${mvNum !== null ? rate0(mvNum) : ""} with AED ${run ? rate0(run.suggested_value) : ""}?`}
+        subtitle="This changes the Market Value on the Valuation tab."
+        onClose={() => setReplacing(false)}
+        actions={
+          <>
+            <Button variant="outline" onClick={() => setReplacing(false)}>
+              Cancel
+            </Button>
+            <Button disabled={using} onClick={() => void applySuggested()}>
+              {using ? "Saving…" : "Replace"}
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }
