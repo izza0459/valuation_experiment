@@ -101,3 +101,41 @@ class TestFiltering:
         a, b = new_job(bank), new_job(bank)
         listed = client_for(boss).get("/api/jobs/", {"ids": f"{a.pk}"}).json()["results"]
         assert [j["id"] for j in listed] == [a.pk] and b.pk
+
+
+class TestCallbacksDue:
+    def at(self, job, delta, **fields):
+        SchedulingData.objects.filter(job=job).update(
+            call_back_at=timezone.now() + delta, call_status="utc", call_remark="No answer", **fields)
+
+    def overview(self, user):
+        return client_for(user).get("/api/dashboard/").json()
+
+    def test_due_and_late_callbacks_are_listed_in_time_order(self, bank, boss):
+        late, soon, tomorrow = (new_job(bank, status=S.SCHEDULING) for _ in range(3))
+        # "later today" is just after now, so it stays today whatever the hour.
+        self.at(late, -datetime.timedelta(days=1))
+        self.at(soon, datetime.timedelta(seconds=30))
+        self.at(tomorrow, datetime.timedelta(days=2))
+        data = self.overview(boss)
+        assert [c["id"] for c in data["callbacks"]] == [late.pk, soon.pk]
+        assert [c["late"] for c in data["callbacks"]] == [True, False]
+        assert data["tiles"]["callbacks_due"] == 2
+        first = data["callbacks"][0]
+        assert first["status_label"] == "UTC (Unable to contact)" and first["remark"] == "No answer"
+        assert set(first) == {"id", "ref", "property", "call_back_at", "late", "contact_name", "contact_number",
+                              "status_label", "remark"}
+
+    def test_a_job_past_scheduling_is_not_listed(self, bank, boss):
+        job = new_job(bank, status=S.INSPECTION_SCHEDULED)
+        self.at(job, -datetime.timedelta(days=1))
+        data = self.overview(boss)
+        assert data["callbacks"] == [] and data["tiles"]["callbacks_due"] == 0
+
+    def test_a_valuer_only_gets_their_own_callbacks(self, bank):
+        val = make_user("val", roles=[Role.VALUER])
+        mine, other = new_job(bank, status=S.SCHEDULING), new_job(bank, status=S.SCHEDULING)
+        Job.objects.filter(pk=mine.pk).update(valuer=val)
+        for job in (mine, other):
+            self.at(job, -datetime.timedelta(hours=1))
+        assert [c["id"] for c in self.overview(val)["callbacks"]] == [mine.pk]

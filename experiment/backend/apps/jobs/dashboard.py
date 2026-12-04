@@ -213,10 +213,24 @@ def overview(jobs, begin, end) -> dict:
         pins.append({"id": job.pk, "ref": job.bayut_internal_reference_no, "property": str(prop),
                      "lat": float(prop.latitude), "lng": float(prop.longitude),
                      "stage": progress["stage_label"], "community": prop.community_name})
+    # Call-backs agreed with the contact that are due today or earlier (current, like `active`).
+    now = timezone.now()
+    tomorrow = datetime.datetime.combine(timezone.localdate() + datetime.timedelta(days=1), datetime.time.min,
+                                         tzinfo=timezone.get_current_timezone())
+    due = list(jobs.filter(status=JobStatus.SCHEDULING, scheduling__call_back_at__isnull=False,
+                           scheduling__call_back_at__lt=tomorrow)
+               .select_related("scheduling", "property").order_by("scheduling__call_back_at"))
+    callbacks = [{"id": j.pk, "ref": j.bayut_internal_reference_no, "property": str(j.property),
+                  "call_back_at": j.scheduling.call_back_at, "late": j.scheduling.call_back_at < now,
+                  "contact_name": j.contact_name, "contact_number": j.contact_number,
+                  "status_label": j.scheduling.get_call_status_display(), "remark": j.scheduling.call_remark}
+                 for j in due]
     return {
         "from": begin.date(), "to": (end - datetime.timedelta(days=1)).date(),
+        "callbacks": callbacks[:50],
         "tiles": {
             "active": len(active),
+            "callbacks_due": len(callbacks),
             "new": new.count(),
             "issued": issued.count(),
             "lost": len(lost),
