@@ -21,6 +21,7 @@ from .views import (
     JobTransitionView,
     JobViewSet,
     OptionsView,
+    ReturnCommentResolveView,
 )
 
 router = DefaultRouter()
@@ -45,6 +46,8 @@ urlpatterns = [
          name="job-suggestion-decline"),
     path("jobs/<int:pk>/suggestions/<int:sid>/", JobSuggestionView.as_view(), name="job-suggestion"),
     path("jobs/<int:pk>/revise/", JobReviseView.as_view(), name="job-revise"),
+    path("jobs/<int:pk>/return-comments/<int:cid>/resolve/", ReturnCommentResolveView.as_view(),
+         name="job-return-comment-resolve"),
     path("jobs/<int:pk>/transitions/", JobTransitionView.as_view(), name="job-transitions"),
     path("jobs/<int:pk>/tabs/<str:tab>/", JobTabView.as_view(), name="job-tab"),
     path("jobs/<int:pk>/report-fields/", JobReportFieldsView.as_view(), name="job-report-fields"),

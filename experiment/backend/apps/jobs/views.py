@@ -229,6 +229,49 @@ class JobTransitionView(APIView):
         )
 
 
+class ReturnCommentResolveView(APIView):
+    """POST {"resolved": true | false}: the peer reviewer marks one return
+    comment resolved (or not) while the job is in review. A record only; it
+    never blocks sign-off."""
+
+    permission_classes = [IsAuthenticated, IsJobParticipantOrAdmin]
+
+    def post(self, request, pk, cid):
+        from django.db import transaction
+        from django.utils import timezone
+
+        from apps.accounts.models import Role
+        from apps.audit.middleware import acting_as
+
+        from .serializers import return_comment_payload
+        from .transitions import held_roles
+
+        visible = get_object_or_404(visible_jobs(Job.objects.all(), request.user), pk=pk)
+        self.check_object_permissions(request, visible)
+        body = request.data if isinstance(request.data, dict) else {}
+        resolved = body.get("resolved")
+        if not isinstance(resolved, bool):
+            return Response({"code": "bad_request", "detail": "`resolved` must be true or false."}, status=400)
+        with acting_as(request.user), transaction.atomic():
+            job = Job.objects.select_for_update().get(pk=visible.pk)
+            if Role.PEER_REVIEWER not in held_roles(request.user, job):
+                return Response(
+                    {"code": "forbidden", "detail": "Only the peer reviewer can resolve comments."}, status=403
+                )
+            if job.status != JobStatus.PEER_REVIEW:
+                return Response(
+                    {"code": "not_allowed", "detail": "Comments can be resolved while the job is in review."},
+                    status=409,
+                )
+            comment = get_object_or_404(
+                job.return_comments.select_related("by", "replied_by", "resolved_by"), pk=cid
+            )
+            comment.resolved_by = request.user if resolved else None
+            comment.resolved_at = timezone.now() if resolved else None
+            comment.save()
+        return Response(return_comment_payload(comment))
+
+
 class JobAdvanceView(APIView):
     """POST {"stage": "setup" | "scheduling" | "inspection"}: the Next button.
     Moves the job on to the following stage once that stage is complete;

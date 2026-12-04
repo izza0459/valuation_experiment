@@ -110,3 +110,32 @@ class TestReassign:
         res = client_for(boss).post(f"/api/jobs/{job.pk}/assign/", {"role": "valuer", "person": other.pk},
                                     format="json")
         assert res.status_code == 200, res.json()
+
+
+class TestSignatoriesAndIssuedFile:
+    def test_an_expired_signing_licence_is_shown(self, job, dan):
+        import datetime
+
+        from apps.accounts.models import ValuerProfile
+
+        ValuerProfile.objects.create(
+            user=dan, rera_registration_no="RERA-1", rics_membership_no="RICS-2",
+            rera_licence_expiry=datetime.date(2020, 1, 1),
+        )
+        Job.objects.filter(pk=job.pk).update(registered_valuer=dan, peer_reviewer=None, counter_signatory=None)
+        data = client_for(dan).get(f"/api/jobs/{job.pk}/").json()
+        signer = data["signatories"][0]
+        assert signer["role"] == "signing_valuer" and signer["licence_valid"] is False
+        assert signer["licence_expiry"] == "2020-01-01" and signer["rera_no"] == "RERA-1"
+        assert data["signatories"][1]["role"] == "second_signature"
+        assert data["signatories"][1]["name"] == "" and data["signatories"][1]["licence_valid"] is False
+
+    def test_the_issued_report_names_its_file(self, job, dan):
+        from django.utils import timezone
+
+        from apps.reports.models import ReportTemplate, ReportVersion
+
+        template = ReportTemplate.objects.create(name="T", version="t1", html="", css="")
+        ReportVersion.objects.create(job=job, template=template, job_version=job.version, issued_at=timezone.now())
+        report = client_for(dan).get(f"/api/jobs/{job.pk}/").json()["issued_report"]
+        assert report["filename"].endswith(".pdf") and report["job_version"] == job.version

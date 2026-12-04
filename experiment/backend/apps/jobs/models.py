@@ -622,6 +622,33 @@ class JobTransition(models.Model):
         return f"{self.job_id}: {self.from_status} -> {self.to_status}"
 
 
+class ReturnComment(models.Model):
+    """What the peer reviewer asked to change when returning a job, the
+    valuer's reply on resending, and whether the reviewer considers it
+    resolved. A record only: it never blocks or warns on sign-off."""
+
+    job = models.ForeignKey(Job, on_delete=models.CASCADE, related_name="return_comments")
+    transition = models.OneToOneField(JobTransition, on_delete=models.CASCADE, related_name="return_comment")
+    text = models.TextField()
+    by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    reply = models.TextField(blank=True)
+    replied_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    replied_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.job_id}: return comment {self.pk}"
+
+
 class JobTabVersion(models.Model):
     """Edit counter for one tab of one job, used for optimistic concurrency
     on the tab PATCH endpoint: a write names the version it was based on and
