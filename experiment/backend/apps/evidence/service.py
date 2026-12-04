@@ -250,7 +250,7 @@ def run_avm(job_id: int, user) -> dict:
         job = Job.objects.select_for_update().get(pk=job_id)
         _check(job, user)
         chosen = [link.comparable for link in job.job_comparables.select_related("comparable") if link.selected]
-        result = avm.compute(chosen, job.summary.bua_sqft, job.valuation.market_value)
+        result = avm.compute(chosen, job.valuation.bua_sqft, job.valuation.market_value)
         if "error" in result:
             raise ValidationFailed({"avm": result["error"]})
         run = AVMRun.objects.create(

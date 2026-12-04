@@ -59,9 +59,9 @@ def job(dan):
         valuer=dan, registered_valuer=dan, date_of_instruction=datetime.date(2026, 8, 26),
     )
     j.summary.property_category = "apartment"
-    j.summary.interest_valued = "international_freehold"
-    j.summary.bua_sqft = "519"
     j.summary.save()
+    j.valuation.interest_valued = "international_freehold"
+    j.valuation.bua_sqft = "519"
     j.valuation.market_value = "725000"
     j.valuation.valuation_date = datetime.date(2026, 8, 26)
     j.valuation.save()
@@ -102,8 +102,9 @@ class TestContent:
     def test_plot_area_is_not_applicable_for_an_apartment_and_shown_for_a_villa(self, job):
         assert rows(build_context(job), "property_details")["Plot area"] == "Not Applicable"
         job.summary.property_category = "villa"
-        job.summary.plot_area_sqm = "418"
         job.summary.save()
+        job.valuation.plot_area_sqm = "418"
+        job.valuation.save()
         job.refresh_from_db()
         # sqm first, like BUA (QA #21).
         assert rows(build_context(job), "property_details")["Plot area"] == "418 sqm (4,499 sqft)"
@@ -116,9 +117,9 @@ class TestContent:
 
     def test_lease_expiry_appears_only_for_a_long_leasehold(self, job):
         assert "Lease expiry" not in rows(build_context(job), "property_details")
-        job.summary.interest_valued = "international_long_leasehold"
-        job.summary.lease_expiry = datetime.date(2120, 1, 1)
-        job.summary.save()
+        job.valuation.interest_valued = "international_long_leasehold"
+        job.valuation.lease_expiry = datetime.date(2120, 1, 1)
+        job.valuation.save()
         job.refresh_from_db()
         assert rows(build_context(job), "property_details")["Lease expiry"] == "01 Jan 2120"
 
@@ -148,9 +149,10 @@ class TestContent:
         job.property.development = "The Views"
         job.property.save()
         job.summary.total_floors = 10
-        job.summary.ground_elevation = "35"
         job.summary.no_of_bedrooms = 1
         job.summary.save()
+        job.valuation.ground_elevation = "35"
+        job.valuation.save()
         job.location.built_date = datetime.date(2019, 3, 1)
         job.location.save()
         job.valuation.market_rent = "60000"
@@ -174,6 +176,32 @@ class TestContent:
         job.inspection.floors_above_ground = 1
         job.inspection.save()
         assert rows(build_context(Job.objects.get(pk=job.pk)), "property_details")["Total no. of floors"] == "G"
+
+    @pytest.mark.parametrize("category", ["duplex", "custom_villa"])
+    def test_a_duplex_or_custom_villa_prints_storey_by_storey_in_the_villa_style(self, job, category):
+        job.summary.property_category = category
+        job.summary.save()
+        job.inspection.floors_above_ground = 2
+        job.inspection.accommodation_by_storey = {"ground": ["kitchen"], "first": ["bedroom"]}
+        job.inspection.save()
+        ctx = build_context(Job.objects.get(pk=job.pk))
+        assert [r["floor"] for r in ctx["accommodation"]] == ["Ground floor", "First floor"]
+        details = rows(ctx, "property_details")
+        assert (details["Floor"], details["Total no. of floors"]) == ("G", "G+1")
+
+    def test_mortgage_type_prints_for_mortgage_work_only(self, job):
+        job.purpose, job.mortgage_type = "mortgage_security", "new"
+        job.save()
+        job = Job.objects.get(pk=job.pk)
+        assert rows(build_context(job), "valuation_summary")["Mortgage type"] == "New"
+        assert "AED 725,000" in render_html(choose_template(job), build_context(job))  # it still renders
+        job.report_exclusions = ["instructions.mortgage_type"]
+        job.save()
+        assert "Mortgage type" not in rows(build_context(Job.objects.get(pk=job.pk)), "valuation_summary")
+        job.report_exclusions = []
+        job.purpose = "audit_purpose"  # the value stays stored, but it is not mortgage work
+        job.save()
+        assert "Mortgage type" not in rows(build_context(Job.objects.get(pk=job.pk)), "valuation_summary")
 
     @pytest.mark.parametrize("occupancy, line", [
         ("tenanted", "The property is tenanted at the time of inspection."),
@@ -201,8 +229,8 @@ class TestContent:
 
     def test_the_spa_caveat_appears_only_when_the_area_comes_from_an_spa(self, job):
         assert build_context(job)["bua_assumed_note"] == ""
-        job.summary.bua_source = "spa"
-        job.summary.save()
+        job.valuation.bua_source = "spa"
+        job.valuation.save()
         job.refresh_from_db()
         assert "assumed to be correct" in build_context(job)["bua_assumed_note"]
 
@@ -258,8 +286,8 @@ class TestRendering:
         assert "AED 725,000" in html and "Rukan Residences" in html and job.bayut_internal_reference_no in html
 
     def test_all_the_sections_of_the_spec_are_there(self, job):
-        job.summary.market_commentary = "Prices held steady."
-        job.summary.save()
+        job.valuation.market_commentary = "Prices held steady."
+        job.valuation.save()
         job.location.property_specification = "A one-bedroom apartment."
         job.location.save()
         html = self.html(job)
@@ -526,10 +554,35 @@ class TestFieldDictionaryChanges:
     def test_fields_left_out_of_the_report_are_not_printed(self, job):
         job.inspection.air_conditioning = ["central"]
         job.inspection.save()
-        Job.objects.filter(pk=job.pk).update(report_exclusions=["inspection.air_conditioning", "summary.bua_sqft"])
+        Job.objects.filter(pk=job.pk).update(report_exclusions=["inspection.air_conditioning", "valuation.bua_sqft"])
         ctx = build_context(Job.objects.get(pk=job.pk))
         assert "Air conditioning" not in rows(ctx, "building_specification")
         assert "Built-up area" not in rows(ctx, "property_details")
+
+    def test_the_moved_fields_can_be_left_out_under_their_new_tab(self, job):
+        job.valuation.departures = "None"
+        job.valuation.save()
+        Job.objects.filter(pk=job.pk).update(report_exclusions=["valuation.departures"])
+        ctx = build_context(Job.objects.get(pk=job.pk))
+        assert "Departures" not in rows(ctx, "valuation_summary")
+        assert "Interest valued" in rows(ctx, "property_details")
+
+    def test_the_disclosure_is_always_in_the_report(self, job, dan):
+        res = client_for(dan).post(
+            f"/api/jobs/{job.pk}/report-fields/", {"excluded": ["valuation.disclosure"]}, format="json")
+        assert res.status_code == 400, res.json()
+
+    def test_the_moved_fields_print_and_the_report_renders(self, job):
+        job.valuation.bua_sqm = "48.22"
+        job.valuation.lease_expiry = datetime.date(2120, 1, 1)
+        job.valuation.interest_valued = "international_long_leasehold"
+        job.valuation.disclosure = "No conflicts."
+        job.valuation.save()
+        job = Job.objects.get(pk=job.pk)
+        ctx = build_context(job)
+        assert rows(ctx, "property_details")["Built-up area"] == "48.22 sqm (519 sqft)"
+        assert rows(ctx, "property_details")["Lease expiry"] == "01 Jan 2120"
+        assert "No conflicts." in render_html(choose_template(job), build_context(job))
 
     def test_fields_up_to_valuation_can_be_left_out(self, job):
         job.location.developer = "Sobha Realty"

@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "apps.reports",
     "apps.register",
     "apps.audit",
+    "apps.notifications",
 ]
 
 MIDDLEWARE = [

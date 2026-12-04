@@ -66,11 +66,12 @@ def fill_everything(job):
     for model, values in (
         (job.scheduling, {"call_status": "answered_scheduled",
                           "inspection_booked_at": datetime.datetime(2026, 8, 26, 10, 0, tzinfo=datetime.UTC)}),
-        (job.summary, {"interest_valued": "international_freehold", "property_category": "apartment",
-                       "bua_sqm": "48.22", "disclosure": "No conflicts."}),
+        (job.summary, {"property_category": "apartment"}),
         (job.inspection, {"inspection_date": datetime.date(2026, 8, 26), "inspection_type": "full"}),
         (job.location, {"property_status": "complete", "built_about": 2015}),
-        (job.valuation, {"valuation_date": datetime.date(2026, 8, 26), "report_date": datetime.date(2026, 8, 28),
+        (job.valuation, {"interest_valued": "international_freehold", "bua_sqm": "48.22",
+                         "disclosure": "No conflicts.",
+                         "valuation_date": datetime.date(2026, 8, 26), "report_date": datetime.date(2026, 8, 28),
                          "market_value": "725000"}),
     ):
         for key, value in values.items():
@@ -197,7 +198,7 @@ class TestSendForReview:
         res = move(client_for(dan), job, S.PEER_REVIEW)
         assert res.status_code == 422 and res.json()["code"] == "blocked"
         blockers = " ".join(res.json()["blockers"])
-        assert "Preliminary Check: Interest Valued" in blockers and "Valuation:" in blockers
+        assert "Valuation › Valuation: Interest Valued" in blockers
 
     def test_the_blockers_are_also_shown_up_front(self, job, dan):
         get_to(job, S.VALUATION_IN_PROGRESS)
@@ -411,9 +412,9 @@ class TestStagesFollowTheTabs:
         job.save()
         # Setup is now just Instructions and Property Address (ops); the Check
         # List and Preliminary Check moved into the Inspection stage.
-        summary = {"interest_valued": "international_freehold", "property_category": "apartment",
-                   "bua_sqm": "48.22", "disclosure": "No conflicts."}
-        assert self.patch(dan, job, "summary", summary) == S.INSTRUCTION_RECEIVED
+        assert self.patch(dan, job, "summary", {"property_category": "apartment"}) == S.INSTRUCTION_RECEIVED
+        valuation = {"interest_valued": "international_freehold", "bua_sqm": "48.22", "disclosure": "No conflicts."}
+        assert self.patch(dan, job, "valuation", valuation) == S.INSTRUCTION_RECEIVED
         # A complete stage waits for Next (QA #9).
         assert self.patch(dan, job, "address", {"applicant_name": "A. Applicant"}) == S.INSTRUCTION_RECEIVED
         assert self.next(dan, job, "setup") == S.SCHEDULING
@@ -434,6 +435,35 @@ class TestStagesFollowTheTabs:
 
         sync_stage(job, dan)
         assert job.status == S.PEER_REVIEW
+
+
+class TestValuationHoldsUpTheValuationStage:
+    """Interest Valued, BUA and Disclosure moved to Valuation (Fields v3):
+    they no longer hold up Inspection, and they hold up Valuation."""
+
+    MOVED = ("interest_valued", "bua_sqm", "disclosure")
+
+    def blank_moved(self, job):
+        job.valuation.interest_valued, job.valuation.bua_sqm, job.valuation.disclosure = "", None, ""
+        job.valuation.save()
+
+    def test_next_on_inspection_does_not_wait_for_them(self, job, dan):
+        fill_everything(job)
+        self.blank_moved(job)
+        Job.objects.filter(pk=job.pk).update(status=S.INSPECTION_SCHEDULED)
+        res = client_for(dan).post(f"/api/jobs/{job.pk}/advance/", {"stage": "inspection"}, format="json")
+        assert res.status_code == 200, res.json()
+        assert res.json()["status"] == S.VALUATION_IN_PROGRESS
+
+    def test_sending_for_review_is_refused_while_they_are_empty(self, job, dan):
+        fill_everything(job)
+        self.blank_moved(job)
+        get_to(job, S.VALUATION_IN_PROGRESS)
+        res = move(client_for(dan), job, S.PEER_REVIEW)
+        assert res.status_code == 422 and res.json()["code"] == "blocked"
+        blocker = next(b for b in res.json()["blockers"] if b.startswith("Valuation › Valuation: "))
+        assert all(label in blocker for label in ("Interest Valued", "BUA (sqm)", "Disclosure"))
+        assert not any(b.startswith("Inspection › Preliminary Check: ") for b in res.json()["blockers"])
 
 
 class TestMissingItemsNameTheirStage:

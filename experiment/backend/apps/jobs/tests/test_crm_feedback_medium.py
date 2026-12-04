@@ -24,22 +24,22 @@ def rows(ctx, key):
 
 class TestBuaInSqm:
     def test_entered_in_sqm_with_two_decimals_sqft_follows(self, job, dan):
-        res = patch(client_for(dan), job, "summary", {"bua_sqm": "125.756"})
+        res = patch(client_for(dan), job, "valuation", {"bua_sqm": "125.756"})
         assert res.status_code == 200, res.json()
         job.refresh_from_db()
-        assert job.summary.bua_sqm == Decimal("125.76")
-        assert job.summary.bua_sqft == Decimal("1353.67")
+        assert job.valuation.bua_sqm == Decimal("125.76")
+        assert job.valuation.bua_sqft == Decimal("1353.67")
 
     def test_clearing_it_clears_sqft_too(self, job, dan):
         client = client_for(dan)
-        patch(client, job, "summary", {"bua_sqm": "100"})
-        patch(client, job, "summary", {"bua_sqm": ""}, base_version=1)
+        patch(client, job, "valuation", {"bua_sqm": "100"})
+        patch(client, job, "valuation", {"bua_sqm": ""}, base_version=1)
         job.refresh_from_db()
-        assert (job.summary.bua_sqm, job.summary.bua_sqft) == (None, None)
+        assert (job.valuation.bua_sqm, job.valuation.bua_sqft) == (None, None)
 
     def test_the_report_states_sqm_then_sqft(self, job):
-        job.summary.bua_sqm = Decimal("125.75")
-        job.summary.save()
+        job.valuation.bua_sqm = Decimal("125.75")
+        job.valuation.save()
         assert rows(build_context(Job.objects.get(pk=job.pk)), "property_details")["Built-up area"] == (
             "125.75 sqm (1,354 sqft)")
 
@@ -103,8 +103,10 @@ class TestMarketRent:
 
 class TestDuplex:
     def test_a_duplex_follows_the_villa_fields(self, job, dan):
-        res = patch(client_for(dan), job, "summary", {"property_category": "duplex", "property_sub_type": "Corner",
-                                                       "plot_area_sqm": "278.71"})
+        res = patch(client_for(dan), job, "summary", {"property_category": "duplex", "property_sub_type": "Corner"})
+        assert res.status_code == 200, res.json()
+        # Choosing the category filled in the Valuation wording, so that tab moved on.
+        res = patch(client_for(dan), job, "valuation", {"plot_area_sqm": "278.71"}, base_version=1)
         assert res.status_code == 200, res.json()
         assert build_context(Job.objects.get(pk=job.pk))["plot_bearing"] is True
 

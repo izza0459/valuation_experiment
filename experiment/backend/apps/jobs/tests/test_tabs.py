@@ -102,7 +102,7 @@ class TestVisibilityAndCompletion:
     ])
     def test_plot_fields_follow_property_category(self, category, visible):
         context = {"summary": {"property_category": category}}
-        assert tabs.is_field_visible(self.field("summary", "plot_area_sqft"), context) is visible
+        assert tabs.is_field_visible(self.field("valuation", "plot_area_sqft"), context) is visible
 
     def test_hidden_required_fields_do_not_count(self, monkeypatch):
         tab = {"fields": [
@@ -156,24 +156,38 @@ class TestPatch:
         assert (job.summary.makani_number, job.summary.dewa_number) == ("123", "456")
 
     def test_returns_server_computed_values(self, job, dan):
-        res = patch(client_for(dan), job, "summary", {"bua_sqm": "48.22"}).json()
+        res = patch(client_for(dan), job, "valuation", {"bua_sqm": "48.22"}).json()
         # BUA is entered in sqm to 2 decimals; sqft follows (CRM feedback IN-01).
         assert res["values"]["bua_sqm"] == "48.22"
-        assert res["computed"]["summary"]["bua_sqft"] == "519.04"
+        assert res["computed"]["valuation"]["bua_sqft"] == "519.04"
 
-    def test_a_change_on_one_tab_updates_computed_values_on_another(self, job, dan):
-        """Rate/sqft is on Valuation but depends on the BUA from Summary."""
+    def test_the_bua_is_not_a_preliminary_check_field_any_more(self, job, dan):
+        res = patch(client_for(dan), job, "summary", {"bua_sqm": "1"})
+        assert res.status_code == 400
+        assert res.json()["errors"]["bua_sqm"] == "Unknown field."
+
+    def test_the_rate_per_sqft_follows_the_market_value_and_the_bua(self, job, dan):
+        """Rate/sqft and the BUA it divides by are both on Valuation."""
         client = client_for(dan)
         patch(client, job, "valuation", {"market_value": "725000"})
-        res = patch(client, job, "summary", {"bua_sqm": "48.22"}).json()
+        res = patch(client, job, "valuation", {"bua_sqm": "48.22"}, base_version=1).json()
         valuation = res["computed"]["valuation"]
         assert valuation["market_value_rate_per_sqft"] == "1397"  # 725,000 / 519.04 sqft, rounded
         assert valuation["market_value_in_words"] == "Seven Hundred and Twenty-Five Thousand UAE Dirhams"
 
     def test_completion_is_returned_for_every_tab(self, job, dan):
-        res = patch(client_for(dan), job, "summary", {"bua_sqm": "48.22"}).json()
+        res = patch(client_for(dan), job, "valuation", {"bua_sqm": "48.22"}).json()
         assert set(res["completion"]) == {t["key"] for t in TABS}
-        assert "BUA (sqm)" not in res["completion"]["summary"]["missing"]
+        assert "BUA (sqm)" not in res["completion"]["valuation"]["missing"]
+
+    def test_interest_bua_and_disclosure_are_asked_for_on_valuation_only(self, job):
+        from apps.jobs.tabs import tab_completion, visibility_context
+
+        ctx = visibility_context(Job.objects.get(pk=job.pk))
+        for tab_key in ("inspection", "summary"):
+            missing = tab_completion(tab_key, ctx)["missing"]
+            assert not {"Interest Valued", "BUA (sqm)", "Disclosure"} & set(missing)
+        assert {"Interest Valued", "BUA (sqm)", "Disclosure"} <= set(tab_completion("valuation", ctx)["missing"])
 
     def test_bad_requests(self, job, dan):
         client = client_for(dan)
@@ -192,7 +206,7 @@ class TestValidation:
         return res.json()["errors"]
 
     def test_unknown_and_calculated_fields_are_refused(self, job, dan):
-        errors = self.errors(client_for(dan), job, "summary", {"nope": 1, "bua_sqft": "10"})
+        errors = self.errors(client_for(dan), job, "valuation", {"nope": 1, "bua_sqft": "10"})
         assert errors["nope"] == "Unknown field."
         assert "Calculated" in errors["bua_sqft"]
 
@@ -200,7 +214,7 @@ class TestValidation:
         assert "Unknown" in self.errors(client_for(dan), job, "summary", {"market_value": "1"})["market_value"]
 
     def test_nothing_is_written_if_any_field_is_invalid(self, job, dan):
-        res = patch(client_for(dan), job, "summary", {"makani_number": "999", "bua_sqm": "abc"})
+        res = patch(client_for(dan), job, "summary", {"makani_number": "999", "no_of_bedrooms": "abc"})
         assert res.status_code == 400
         job.refresh_from_db()
         assert job.summary.makani_number == ""
@@ -239,23 +253,40 @@ class TestValidation:
         assert "completion_pct" in self.errors(client_for(dan), job, "valuation", {"completion_pct": "101"})
 
     def test_elevation_may_be_negative(self, job, dan):
-        assert patch(client_for(dan), job, "summary", {"ground_elevation": "-2.5"}).status_code == 200
+        assert patch(client_for(dan), job, "valuation", {"ground_elevation": "-2.5"}).status_code == 200
 
     def test_wrong_types(self, job, dan):
         errors = self.errors(client_for(dan), job, "summary", {
-            "parking": 5, "no_of_bedrooms": "two", "lease_expiry": "31/12/2030",
+            "parking": 5, "no_of_bedrooms": "two",
             "information_provided": "Title Deed", "makani_number": 5,
         })
-        assert set(errors) == {"parking", "no_of_bedrooms", "lease_expiry", "information_provided", "makani_number"}
+        assert set(errors) == {"parking", "no_of_bedrooms", "information_provided", "makani_number"}
+        assert "lease_expiry" in self.errors(client_for(dan), job, "valuation", {"lease_expiry": "31/12/2030"})
 
     def test_max_length_is_enforced(self, job, dan):
         assert "makani_number" in self.errors(client_for(dan), job, "summary", {"makani_number": "9" * 51})
 
     def test_selects_must_be_an_available_option(self, job, dan, presets):
         client = client_for(dan)
-        errors = self.errors(client, job, "summary", {"interest_valued": "freehold_ish"})
+        errors = self.errors(client, job, "valuation", {"interest_valued": "freehold_ish"})
         assert "Not one of" in errors["interest_valued"]
-        assert patch(client, job, "summary", {"interest_valued": "gcc_freehold"}).status_code == 200
+        assert patch(client, job, "valuation", {"interest_valued": "gcc_freehold"}).status_code == 200
+
+    def test_mortgage_type_is_stored_on_the_job_and_must_be_an_option(self, job, dan, presets):
+        client = client_for(dan)
+        errors = self.errors(client, job, "instructions", {"mortgage_type": "lease"})
+        assert errors["mortgage_type"] == "Not one of the available options."
+        assert patch(client, job, "instructions", {"mortgage_type": "refinance"}).status_code == 200
+        assert Job.objects.get(pk=job.pk).mortgage_type == "refinance"
+
+    @pytest.mark.parametrize("category", ["duplex", "custom_villa"])
+    def test_storeys_save_for_duplexes_and_custom_villas(self, job, dan, presets, category):
+        job.summary.property_category = category
+        job.summary.save()
+        storeys = {"ground": ["kitchen"], "first": ["bedroom"]}
+        res = patch(client_for(dan), job, "inspection", {"floors_above_ground": 2, "accommodation_by_storey": storeys})
+        assert res.status_code == 200, res.json()
+        assert Job.objects.get(pk=job.pk).inspection.accommodation_by_storey == storeys
 
     def test_multiselects_must_be_available_options(self, job, dan, presets):
         errors = self.errors(client_for(dan), job, "inspection", {"flooring": ["marble", "lava"]})
@@ -270,9 +301,9 @@ class TestValidation:
         from apps.presets.models import PresetOption
 
         client = client_for(dan)
-        patch(client, job, "summary", {"interest_valued": "gcc_freehold"})
+        patch(client, job, "valuation", {"interest_valued": "gcc_freehold"})
         PresetOption.objects.filter(field_key="interest_valued", value="gcc_freehold").update(active=False)
-        res = patch(client, job, "summary", {"interest_valued": "gcc_freehold", "makani_number": "1"}, base_version=1)
+        res = patch(client, job, "valuation", {"interest_valued": "gcc_freehold", "market_value": "1"}, base_version=1)
         assert res.status_code == 200
 
     def test_an_unpopulated_option_list_does_not_block_editing(self, job, dan):
@@ -281,11 +312,39 @@ class TestValidation:
         from apps.presets.models import PresetOption
 
         PresetOption.objects.filter(field_key="interest_valued").delete()
-        assert patch(client_for(dan), job, "summary", {"interest_valued": "anything"}).status_code == 200
+        assert patch(client_for(dan), job, "valuation", {"interest_valued": "anything"}).status_code == 200
 
     def test_free_text_fields_accept_text_outside_the_suggestions(self, job, dan, presets):
         res = patch(client_for(dan), job, "address", {"community_name": "Brand New Community"})
         assert res.status_code == 200
+
+    def test_any_floor_can_be_typed_as_the_occupancy_title(self, job, dan, presets):
+        """The presets stop at 5th; higher floors are typed and kept as typed."""
+        res = patch(client_for(dan), job, "inspection", {"occupancy_title": "23rd"})
+        assert res.status_code == 200
+        job.inspection.refresh_from_db()
+        assert job.inspection.occupancy_title == "23rd"
+
+    def test_old_occupancy_title_keys_become_their_labels(self, job, presets):
+        """Migration 0032: values stored as preset keys turn into the labels a
+        free-text field stores, and back."""
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        from apps.presets.models import PresetOption
+
+        mig = importlib.import_module("apps.jobs.migrations.0032_occupancy_title_free_text")
+        PresetOption.objects.get_or_create(field_key="occupancy_title", value="upper_level",
+                                           defaults={"label": "Upper level"})
+        job.inspection.occupancy_title = "upper_level"
+        job.inspection.save()
+        mig.forward(django_apps, None)
+        job.inspection.refresh_from_db()
+        assert job.inspection.occupancy_title == "Upper level"
+        mig.backward(django_apps, None)
+        job.inspection.refresh_from_db()
+        assert job.inspection.occupancy_title == "upper_level"
 
     def test_people_and_masters_must_exist_and_be_active(self, job, dan):
         client = client_for(dan)
@@ -383,8 +442,8 @@ class TestFirstEditWins:
 
     def test_a_rejected_save_does_not_consume_a_version(self, job, dan):
         client = client_for(dan)
-        patch(client, job, "summary", {"bua_sqm": "abc"})
-        assert patch(client, job, "summary", {"makani_number": "1"}, base_version=0).status_code == 200
+        patch(client, job, "valuation", {"bua_sqm": "abc"})
+        assert patch(client, job, "valuation", {"market_value": "1"}, base_version=0).status_code == 200
 
 
 # --- roles --------------------------------------------------------------------
@@ -398,6 +457,7 @@ class TestRoles:
         assert patch(client, job, "inspection", {"repairs": "none"}).status_code == 200
         res = patch(client, job, "valuation", {"market_value": "1"})
         assert res.status_code == 403 and res.json()["code"] == "forbidden"
+        assert patch(client, job, "valuation", {"bua_sqm": "48.22"}).status_code == 403
 
     def test_inspector_cannot_reassign_the_valuer_from_the_checklist(self, bank):
         ines, val = make_user("ines"), make_user("val")
@@ -561,7 +621,7 @@ class TestEndpoints:
         assert set(data["tabs"]) == {t["key"] for t in TABS}
         assert data["tabs"]["summary"]["version"] == 1
         assert data["tabs"]["summary"]["values"]["makani_number"] == "1"
-        assert "bua_sqft" in data["tabs"]["summary"]["computed"]
+        assert "bua_sqft" in data["tabs"]["valuation"]["computed"]
 
     def test_get_one_tab(self, job, dan):
         res = client_for(dan).get(f"/api/jobs/{job.pk}/tabs/inspection/")

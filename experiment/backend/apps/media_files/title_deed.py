@@ -220,10 +220,10 @@ def fill_from_document(job_id: int, user, document) -> FillResult:
     if not deed.found():
         return result
 
-    job = Job.objects.select_related("property", "summary").get(pk=job_id)
-    prop, summary = job.property, job.summary
+    job = Job.objects.select_related("property", "summary", "valuation").get(pk=job_id)
+    prop, summary, valuation = job.property, job.summary, job.valuation
     plot_bearing = summary.property_category in PLOT_BEARING_CATEGORIES
-    labels = {f["key"]: f["label"] for key in ("address", "summary") for f in get_tab(key)["fields"]}
+    labels = {f["key"]: f["label"] for key in ("address", "valuation") for f in get_tab(key)["fields"]}
 
     # (tab, field, the lead's current value, the deed's value)
     wanted = [
@@ -244,10 +244,10 @@ def fill_from_document(job_id: int, user, document) -> FillResult:
             wanted.append(("address", per_doc, getattr(prop, per_doc), value))
     area = deed.land_area_sqm if plot_bearing else (deed.unit_area_sqm or deed.land_area_sqm)
     if plot_bearing:
-        wanted.append(("summary", "plot_area_sqm", summary.plot_area_sqm, deed.land_area_sqm))
-        wanted.append(("summary", "bua_sqm", summary.bua_sqm, deed.unit_area_sqm))
+        wanted.append(("valuation", "plot_area_sqm", valuation.plot_area_sqm, deed.land_area_sqm))
+        wanted.append(("valuation", "bua_sqm", valuation.bua_sqm, deed.unit_area_sqm))
     else:
-        wanted.append(("summary", "bua_sqm", summary.bua_sqm, area))
+        wanted.append(("valuation", "bua_sqm", valuation.bua_sqm, area))
 
     by_tab: dict[str, dict] = {}
     for tab, key, current, value in wanted:
@@ -264,10 +264,10 @@ def fill_from_document(job_id: int, user, document) -> FillResult:
     # Where the deed's figures came from, and what the document is.
     if "address" in by_tab and _empty(prop.title_doc_type):
         by_tab["address"]["title_doc_type"] = TITLE_DEED
-    if "bua_sqm" in by_tab.get("summary", {}) and _empty(summary.bua_source):
-        by_tab["summary"]["bua_source"] = TITLE_DEED
-    if "plot_area_sqm" in by_tab.get("summary", {}) and _empty(summary.plot_area_source):
-        by_tab["summary"]["plot_area_source"] = TITLE_DEED
+    if "bua_sqm" in by_tab.get("valuation", {}) and _empty(valuation.bua_source):
+        by_tab["valuation"]["bua_source"] = TITLE_DEED
+    if "plot_area_sqm" in by_tab.get("valuation", {}) and _empty(valuation.plot_area_source):
+        by_tab["valuation"]["plot_area_source"] = TITLE_DEED
 
     for tab, values in by_tab.items():
         version = (JobTabVersion.objects.filter(job_id=job_id, tab_key=tab)

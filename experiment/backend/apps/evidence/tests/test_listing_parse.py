@@ -21,8 +21,8 @@ def dan():
 @pytest.fixture
 def job(dan):
     j = Job.objects.create(bank=Bank.objects.create(name="Bank"), property=Property.objects.create(), valuer=dan)
-    j.summary.bua_sqft = Decimal("850")
-    j.summary.save()
+    j.valuation.bua_sqft = Decimal("850")
+    j.valuation.save()
     return Job.objects.get(pk=j.pk)
 
 

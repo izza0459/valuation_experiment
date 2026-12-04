@@ -205,6 +205,8 @@ class Job(SoftDeleteModel):
 
     # Refs & dates (Tab 2)
     bank_reference_no = models.CharField(max_length=100, blank=True)
+    # New / Re-Finance (`mortgage_type` presets); mortgage work only.
+    mortgage_type = models.CharField(max_length=20, blank=True, default="")
     bayut_internal_reference_no = models.CharField(max_length=50, unique=True, editable=False)
     date_time_request_received = models.DateTimeField(null=True, blank=True)
     date_of_instruction = models.DateField(null=True, blank=True)
@@ -746,16 +748,10 @@ class ChecklistData(JobTabData):
 
 
 class SummaryData(JobTabData):
-    CAPACITY_CHOICES = [("external", "External"), ("internal", "Internal")]
-
     job = models.OneToOneField(Job, on_delete=models.CASCADE, related_name="summary")
-    interest_valued = models.CharField(max_length=60, blank=True)
-    lease_expiry = models.DateField(null=True, blank=True)
-    acquisition_method = models.CharField(max_length=30, blank=True)
     makani_number = models.CharField(max_length=50, blank=True)
     dewa_number = models.CharField(max_length=50, blank=True)
     information_provided = models.JSONField(default=list, blank=True)
-    market_commentary = models.TextField(blank=True)
     property_floor_no = models.CharField(max_length=50, blank=True)
     floor_configuration = models.CharField(max_length=100, blank=True, help_text="e.g. B+G+2P+10")
     # Printed beside the floor in the report's Property Details; the free-text
@@ -763,7 +759,6 @@ class SummaryData(JobTabData):
     total_floors = models.PositiveSmallIntegerField(
         null=True, blank=True, validators=[MaxValueValidator(200)], help_text="Floors in the building."
     )
-    ground_elevation = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
     no_of_bedrooms = models.PositiveSmallIntegerField(null=True, blank=True)
     property_category = models.CharField(max_length=40, blank=True)
     type_of_property = models.CharField(max_length=100, blank=True)
@@ -773,31 +768,6 @@ class SummaryData(JobTabData):
     parking = models.CharField(max_length=10, blank=True, default="")
     no_of_parkings = models.PositiveSmallIntegerField(null=True, blank=True)
 
-    # Entered in sqm to 2 decimals (CRM feedback IN-01); sqft follows it and
-    # is what the comparables, the AVM and the rate per sqft work in.
-    bua_sqm = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
-    bua_sqft = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
-    BUA_SOURCE_CHOICES = [
-        ("title_deed", "Title Deed"),
-        ("site_affection_plan", "Site Affection Plan"),
-        ("initial_certificate_of_sale", "Initial Certificate of Sale"),
-        ("spa", "SPA"),
-        ("initial_contract_of_sale", "Initial Contract of Sale"),
-        ("usufruct_certificate", "Usufruct Certificate"),
-        ("floor_plan", "Floor Plan"),
-        ("unit_plan", "Unit Plan"),
-    ]
-    bua_source = models.CharField(max_length=40, choices=BUA_SOURCE_CHOICES, blank=True)
-
-    # Entered in sqm like BUA; sqft follows (QA #11).
-    plot_area_sqm = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
-    plot_area_sqft = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
-    plot_area_source = models.CharField(max_length=40, blank=True)
-
-    # One of the standard statements (the `disclosure` presets), then edited.
-    disclosure = models.TextField(blank=True)
-    capacity_of_valuer = models.CharField(max_length=20, choices=CAPACITY_CHOICES, default="external")
-    departures = models.TextField(default="None", blank=True)
     # Yes / No, then the paragraphs picked from the library (or Custom), each
     # edited for this job (report text inputs, Oct 2026).
     has_assumptions = models.BooleanField(default=False)
@@ -805,18 +775,6 @@ class SummaryData(JobTabData):
     has_special_assumptions = models.BooleanField(default=False)
     special_assumptions = models.JSONField(default=list, blank=True, help_text="[{title, body}]")
     other_matters = models.JSONField(default=list, blank=True, help_text="[{title, body}]")
-
-    def save(self, *args, **kwargs):
-        if self.bua_sqm is not None:
-            self.bua_sqft = calculations.sqm_to_sqft_exact(self.bua_sqm)
-        self.plot_area_sqft = (
-            calculations.sqm_to_sqft_exact(self.plot_area_sqm) if self.plot_area_sqm is not None else None
-        )
-        super().save(*args, **kwargs)
-
-    @property
-    def bua_requires_spa_caveat(self) -> bool:
-        return self.bua_source == "spa"
 
     def __str__(self):
         return f"SummaryData<{self.job}>"
@@ -967,7 +925,40 @@ class ValuationData(JobTabData):
         ("market_value_transferable_title", "Market Value (Assuming Transferable Title)"),
     ]
 
+    CAPACITY_CHOICES = [("external", "External"), ("internal", "Internal")]
+
     job = models.OneToOneField(Job, on_delete=models.CASCADE, related_name="valuation")
+    interest_valued = models.CharField(max_length=60, blank=True)
+    lease_expiry = models.DateField(null=True, blank=True)
+    acquisition_method = models.CharField(max_length=30, blank=True)
+    market_commentary = models.TextField(blank=True)
+    ground_elevation = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+
+    # Entered in sqm to 2 decimals (CRM feedback IN-01); sqft follows it and
+    # is what the comparables, the AVM and the rate per sqft work in.
+    bua_sqm = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    bua_sqft = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    BUA_SOURCE_CHOICES = [
+        ("title_deed", "Title Deed"),
+        ("site_affection_plan", "Site Affection Plan"),
+        ("initial_certificate_of_sale", "Initial Certificate of Sale"),
+        ("spa", "SPA"),
+        ("initial_contract_of_sale", "Initial Contract of Sale"),
+        ("usufruct_certificate", "Usufruct Certificate"),
+        ("floor_plan", "Floor Plan"),
+        ("unit_plan", "Unit Plan"),
+    ]
+    bua_source = models.CharField(max_length=40, choices=BUA_SOURCE_CHOICES, blank=True)
+
+    # Entered in sqm like BUA; sqft follows (QA #11).
+    plot_area_sqm = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    plot_area_sqft = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    plot_area_source = models.CharField(max_length=40, blank=True)
+
+    # One of the standard statements (the `disclosure` presets), then edited.
+    disclosure = models.TextField(blank=True)
+    capacity_of_valuer = models.CharField(max_length=20, choices=CAPACITY_CHOICES, default="external")
+    departures = models.TextField(default="None", blank=True)
     valuation_date = models.DateField(null=True, blank=True)
     report_date = models.DateField(null=True, blank=True)
     basis_of_valuation = models.CharField(max_length=40, choices=BASIS_CHOICES, default="market_value")
@@ -1015,8 +1006,19 @@ class ValuationData(JobTabData):
 
     @property
     def market_value_rate_per_sqft(self):
-        bua_sqft = self.job.summary.bua_sqft if hasattr(self.job, "summary") else None
-        return calculations.rate_per_sqft(self.market_value, bua_sqft)
+        return calculations.rate_per_sqft(self.market_value, self.bua_sqft)
+
+    def save(self, *args, **kwargs):
+        if self.bua_sqm is not None:
+            self.bua_sqft = calculations.sqm_to_sqft_exact(self.bua_sqm)
+        self.plot_area_sqft = (
+            calculations.sqm_to_sqft_exact(self.plot_area_sqm) if self.plot_area_sqm is not None else None
+        )
+        super().save(*args, **kwargs)
+
+    @property
+    def bua_requires_spa_caveat(self) -> bool:
+        return self.bua_source == "spa"
 
     @property
     def market_value_in_words(self):

@@ -22,7 +22,7 @@
  * required/visible rules, so there is one answer to "is this section done?".
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "@/lib/api";
 import { ReportFieldsDialog } from "@/components/vp/ReportFieldsDialog";
@@ -46,6 +46,7 @@ import { useFieldConfig, type TabDef } from "@/lib/fieldConfig";
 import { buildTabValues, useJob, type CallAttempt, type JobDetail } from "@/lib/jobs";
 import { formatDateTime } from "@/components/vp/format";
 import { useMe } from "@/lib/auth";
+import { useIsDesktop, useLeadPanelHidden } from "@/lib/useLeadPanel";
 
 type NavStage = "setup" | "scheduling" | "inspection" | "valuation" | "review" | "send";
 
@@ -101,10 +102,118 @@ export function JobDetailClient({ id }: { id: string }) {
     const timer = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+  // Desktop: the lead header and the stage bar stay pinned under the top bar
+  // (vp.css, "Pinned lead header"). Their heights vary (long titles wrap), so
+  // measure them and hand the numbers to CSS, which offsets the stage bar and
+  // the side columns from them.
+  const [pinEl, setPinEl] = useState<HTMLDivElement | null>(null);
+  const [stagePinEl, setStagePinEl] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!pinEl) return;
+    const root = document.documentElement;
+    const boxes: [string, HTMLElement | null][] = [
+      ["--topbar-h", document.querySelector<HTMLElement>(".topbar")],
+      ["--jobpin-h", pinEl],
+      ["--stagepin-h", stagePinEl],
+    ];
+    const measure = () => {
+      for (const [name, el] of boxes) {
+        if (el) root.style.setProperty(name, `${Math.ceil(el.getBoundingClientRect().height)}px`);
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const [, el] of boxes) if (el) observer.observe(el);
+    return () => {
+      observer.disconnect();
+      for (const [name] of boxes) root.style.removeProperty(name);
+    };
+  }, [pinEl, stagePinEl]);
+  // The workflow rail is pinned under the lead header (desktop) and never
+  // scrolls inside itself. If it is taller than the space below the header
+  // (short windows), it goes compact (.stagecol--compact: no names under the
+  // stages, smaller dots, tighter spacing). If even that doesn't fit
+  // (.stagecol--long), it stays sticky but its pinned position follows the
+  // scroll: scrolling down it moves up with the page until its bottom meets
+  // the window's bottom, then stays there; scrolling up it moves down until
+  // its top is back under the header. Every part stays reachable. See vp.css.
+  const [railEl, setRailEl] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!railEl) return;
+    const desktop = window.matchMedia("(min-width: 1101px)");
+    let long = false;
+    let top = 0; // where the rail sits in the window while pinned, in px
+    let lastY = window.scrollY;
+    let frame = 0;
+    const limits = () => {
+      const root = document.documentElement;
+      const sideTop = (parseFloat(root.style.getPropertyValue("--topbar-h")) || 56)
+        + (parseFloat(root.style.getPropertyValue("--jobpin-h")) || 150);
+      return { sideTop, lowest: window.innerHeight - railEl.offsetHeight - 16 };
+    };
+    const place = () => {
+      frame = 0;
+      const y = window.scrollY;
+      const delta = y - lastY;
+      lastY = y;
+      if (!long) return;
+      const { sideTop, lowest } = limits();
+      top = Math.min(sideTop, Math.max(lowest, top - delta));
+      railEl.style.setProperty("--rail-top", `${Math.round(top)}px`);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(place); };
+    const fit = () => {
+      railEl.classList.remove("stagecol--compact", "stagecol--long");
+      long = false;
+      if (desktop.matches) {
+        const { sideTop } = limits();
+        const room = window.innerHeight - sideTop - 16;
+        if (railEl.offsetHeight > room) {
+          railEl.classList.add("stagecol--compact");
+          if (railEl.offsetHeight > room) {
+            railEl.classList.add("stagecol--long");
+            long = true;
+            // Keep it where it is on screen, within the new limits.
+            const { lowest } = limits();
+            const now = railEl.getBoundingClientRect().top;
+            top = Math.min(sideTop, Math.max(lowest, now));
+            lastY = window.scrollY;
+            railEl.style.setProperty("--rail-top", `${Math.round(top)}px`);
+            return;
+          }
+        }
+      }
+      railEl.style.removeProperty("--rail-top");
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(railEl);
+    if (pinEl) observer.observe(pinEl);
+    window.addEventListener("resize", fit);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+      window.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+      railEl.classList.remove("stagecol--compact", "stagecol--long");
+      railEl.style.removeProperty("--rail-top");
+    };
+  }, [railEl, pinEl]);
   // The include-in-report step, and where to go once it is saved.
   const [reportStep, setReportStep] = useState<string | null>(null);
   const [losing, setLosing] = useState(false);
   const [reassigning, setReassigning] = useState(false);
+  const desktop = useIsDesktop();
+  const [panelHidden, setPanelHidden] = useLeadPanelHidden();
+  // The id to focus once the lead panel is hidden or shown again.
+  const focusAfterToggle = useRef<string | null>(null);
+  useEffect(() => {
+    const id = focusAfterToggle.current;
+    if (!id) return;
+    focusAfterToggle.current = null;
+    document.getElementById(id)?.focus();
+  }, [panelHidden]);
   // The stage's open sections; null until the user opens or closes one, when
   // the section the stage opened on is the open one.
   const [openStages, setOpenStages] = useState<NavStage[]>([]);
@@ -300,6 +409,12 @@ export function JobDetailClient({ id }: { id: string }) {
     setOpenStages((open) => (shown ? open.filter((s) => s !== stage) : [...open, stage]));
     setClosedStages((closed) => (shown ? [...closed, stage] : closed.filter((s) => s !== stage)));
   };
+  // The stages with sub-stages to show or hide, for Expand all / Collapse all.
+  const foldable = NAV.map((s) => s.key).filter((k) => navPages.filter((p) => p.stage === k).length > 1);
+  const allOpen = foldable.every((k) => shownStages.has(k));
+  const allClosed = foldable.every((k) => !shownStages.has(k));
+  const expandAll = () => { setOpenStages(foldable); setClosedStages([]); };
+  const collapseAll = () => { setOpenStages([]); setClosedStages(foldable); };
   /** A stage's progress: the average of its sub-stages with a form. */
   const stagePct = (stage: NavStage) => {
     const tabbed = navPages.filter((p) => p.stage === stage && p.tab);
@@ -308,6 +423,13 @@ export function JobDetailClient({ id }: { id: string }) {
   };
   // The lead card shows beside every stage but Send to bank, which needs the width.
   const showPanel = current.stage !== "send";
+  // On desktop the lead card can be hidden (remembered per browser); its
+  // Mark as lost / Reassign buttons hide with it. Only on Send to bank, which
+  // has no lead card, do they sit in the header.
+  const canHidePanel = showPanel && desktop;
+  const panelOnScreen = showPanel && !(canHidePanel && panelHidden);
+  const hidePanel = () => { focusAfterToggle.current = "lead-panel-show"; setPanelHidden(true); };
+  const showPanelAgain = () => { focusAfterToggle.current = "lead-panel-hide"; setPanelHidden(false); };
 
   /** One section's form (or Evidence's table), as it was shown on its own. */
   const sectionBody = (page: Page) => {
@@ -356,7 +478,8 @@ export function JobDetailClient({ id }: { id: string }) {
 
   return (
     <Shell>
-      {/* --- header: the job, then its stages ------------------------- */}
+      {/* --- header: the job, then its stages (pinned on desktop) ------ */}
+      <div className="jobpin" ref={setPinEl}>
       <div className="card jobhead">
         {/* Breadcrumb on the left; status, report preview and the team on the right. */}
         <div className="row jobtop" style={{ justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
@@ -376,6 +499,18 @@ export function JobDetailClient({ id }: { id: string }) {
                 <Icon name="circle-x" size={16} />
                 <span className="hide-app">Mark as lost</span>
               </button>
+            )}
+            {job.can_reassign && !showPanel && (
+              <Button variant="outline" size="sm" icon={<Icon name="user-round-pen" size={16} />} onClick={() => setReassigning(true)}
+                aria-label="Reassign lead">
+                <span className="hide-app">Reassign</span>
+              </Button>
+            )}
+            {canHidePanel && panelHidden && (
+              <Button id="lead-panel-show" variant="outline" size="sm" icon={<Icon name="panel-right-open" size={16} />}
+                onClick={showPanelAgain} aria-label="Show lead panel" aria-expanded={false} title="Show lead panel">
+                Lead panel
+              </Button>
             )}
             <div className="row" style={{ gap: 0 }}>
               {assignees.map((person, i) => (
@@ -417,6 +552,7 @@ export function JobDetailClient({ id }: { id: string }) {
             </div>
           </div>
         </div>
+      </div>
       </div>
 
       {notice && (
@@ -470,7 +606,7 @@ export function JobDetailClient({ id }: { id: string }) {
       {/* --- body + right panel -------------------------------------- */}
       <div className="jobcols" style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
         {/* --- the stages down the left, each opening onto its sub-stages --- */}
-        <nav aria-label="Stages" className="card stagecol">
+        <nav aria-label="Stages" className="card stagecol" ref={setRailEl}>
           {/* Overall progress: how many of the stages are finished. */}
           {(() => {
             const finished = NAV.filter((s) => stageDone(s.key, job, pages)).length;
@@ -483,6 +619,13 @@ export function JobDetailClient({ id }: { id: string }) {
                 </div>
                 <div className="sc-overall-sub">{finished} of {NAV.length} stages finalised</div>
                 <span className="sc-bar"><span style={{ width: `${overall}%` }} /></span>
+                {foldable.length > 0 && (
+                  <div className="sc-toggles">
+                    {/* Only the one that would do something: both when some stages are open and some closed. */}
+                    {!allOpen && <button type="button" className="sc-toggle" onClick={expandAll}>Expand all</button>}
+                    {!allClosed && <button type="button" className="sc-toggle" onClick={collapseAll}>Collapse all</button>}
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -552,6 +695,7 @@ export function JobDetailClient({ id }: { id: string }) {
 
         <div className="maincol">
           {/* The stage and sub-stage being worked on, with its progress. */}
+          <div className="stagepin" ref={setStagePinEl}>
           <div className="card stagehead">
             <div className="row" style={{ justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
               <div style={{ minWidth: 0 }}>
@@ -580,6 +724,7 @@ export function JobDetailClient({ id }: { id: string }) {
               })()}
             </div>
             {isLocked && <LockedBanner job={job} jobId={id} />}
+          </div>
           </div>
 
           <div className="card">
@@ -628,10 +773,11 @@ export function JobDetailClient({ id }: { id: string }) {
           </div>
         </div>
         {/* The lead card beside the data-entry stages, with Mark as lost under
-            it (Review and Send to bank need the full width). */}
-        {showPanel && (
+            it (Review and Send to bank need the full width). On desktop it can
+            be hidden, when the centre takes the width. */}
+        {panelOnScreen && (
           <div className="sidecol">
-            <RightPanel jobId={id} />
+            <RightPanel jobId={id} onHide={canHidePanel ? hidePanel : undefined} />
             {job.can_mark_lost && (
               <button type="button" className="lost-btn" onClick={() => setLosing(true)}>
                 <Icon name="circle-x" size={16} />

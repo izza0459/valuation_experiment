@@ -16,6 +16,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Avatar, Icon, Tag, Toast } from "@/design-system";
 import { CLOUDFLARE_LOGOUT, ROLE_LABELS, signOut, useMe } from "@/lib/auth";
+import { Bell } from "./Notifications";
 
 /* --- small controls ------------------------------------------------ */
 
@@ -498,6 +499,7 @@ export function Shell({ children, bare }: { children: React.ReactNode; bare?: bo
           </nav>
         </div>
         <div className="row topbar-user" style={{ gap: 12, minWidth: 0 }}>
+          <Bell />
           <Avatar name={user.name} size={30} />
           <div className="topbar-who" style={{ lineHeight: 1.3, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>{user.name}</div>

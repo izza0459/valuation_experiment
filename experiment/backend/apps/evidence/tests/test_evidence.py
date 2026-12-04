@@ -24,8 +24,8 @@ def dan():
 @pytest.fixture
 def job(dan):
     j = Job.objects.create(bank=Bank.objects.create(name="Bank"), property=Property.objects.create(), valuer=dan)
-    j.summary.bua_sqft = Decimal("1000")
-    j.summary.save()
+    j.valuation.bua_sqft = Decimal("1000")
+    j.valuation.save()
     return Job.objects.get(pk=j.pk)
 
 
@@ -138,6 +138,7 @@ class TestAvm:
         assert res.json()["suggested_value"] == "1500000.00"
         run = AVMRun.objects.get()
         assert len(run.inputs["comparable_ids"]) == 1 and run.created_by == dan
+        assert run.workings["subject_bua_sqft"] == "1000.00"  # the Valuation tab's BUA
         assert client_for(dan).get(f"/api/jobs/{job.pk}/evidence/").json()["avm"]["id"] == run.id
 
 

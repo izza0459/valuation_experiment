@@ -19,6 +19,13 @@ def find_field(tab_key, field_key):
     return next(f for f in get_tab(tab_key)["fields"] if f["key"] == field_key)
 
 
+MOVED = [
+    "interest_valued", "lease_expiry", "acquisition_method", "market_commentary", "ground_elevation",
+    "bua_sqm", "bua_sqft", "bua_source", "plot_area_sqm", "plot_area_sqft", "plot_area_source",
+    "disclosure", "capacity_of_valuer", "departures",
+]
+
+
 class TestStructure:
     def test_tabs_match_the_spec(self):
         assert [tab["key"] for tab in serialize_config()] == [
@@ -26,6 +33,15 @@ class TestStructure:
             "location", "valuation", "documents", "evidence", "review",
         ]
         assert [tab["order"] for tab in TABS] == sorted(tab["order"] for tab in TABS)
+
+    def test_the_preliminary_check_fields_sit_at_the_top_of_valuation(self):
+        keys = [f["key"] for f in get_tab("valuation")["fields"]]
+        assert keys[:len(MOVED) + 1] == [*MOVED, "valuation_date"]
+        assert not set(MOVED) & {f["key"] for f in get_tab("summary")["fields"]}
+
+    def test_lease_expiry_follows_interest_valued_on_the_valuation_tab(self):
+        assert find_field("valuation", "lease_expiry")["visible_if"] == {
+            "field": "valuation.interest_valued", "op": "eq", "value": "international_long_leasehold"}
 
     def test_every_tab_belongs_to_a_stage(self):
         from apps.jobs.field_config import STAGES
@@ -68,19 +84,36 @@ class TestConditionalRules:
         "tab_key,field_key",
         [
             ("checklist", "satellite_measurement"),
-            ("summary", "plot_area_sqm"),
+            ("valuation", "plot_area_sqm"),
             ("inspection", "accommodation_by_storey"),
             ("inspection", "rear_views"),
             # Regression: these two were left always-visible, so an apartment
             # showed a plot-area source and a calculated plot sqft.
-            ("summary", "plot_area_sqft"),
-            ("summary", "plot_area_source"),
+            ("valuation", "plot_area_sqft"),
+            ("valuation", "plot_area_source"),
             ("valuation", "reinstatement_value"),
         ],
     )
     def test_plot_rules_share_one_constant(self, tab_key, field_key):
         rule = find_field(tab_key, field_key)["visible_if"]
         assert rule["value"] == list(PLOT_BEARING_CATEGORIES)
+
+    @pytest.mark.parametrize("category", ["villa", "custom_villa", "townhouse", "duplex", "apartment"])
+    def test_storeys_follow_the_four_plot_bearing_categories(self, category):
+        from apps.jobs.tabs import is_field_visible
+        context = {"summary": {"property_category": category}}
+        plot_bearing = category != "apartment"
+        for key in ("accommodation_by_storey", "floors_above_ground", "has_basement"):
+            assert is_field_visible(find_field("inspection", key), context) is plot_bearing, key
+        assert is_field_visible(find_field("inspection", "accommodation_details"), context) is not plot_bearing
+
+    def test_mortgage_type_follows_the_bank_reference_for_mortgage_work(self):
+        keys = [f["key"] for f in get_tab("instructions")["fields"]]
+        assert keys[keys.index("bank_reference_no") + 1] == "mortgage_type"
+        field = find_field("instructions", "mortgage_type")
+        assert field["visible_if"] == {"field": "instructions.purpose", "op": "eq", "value": "mortgage_security"}
+        assert field["report"] == "optional"
+        assert field["options_key"] == "mortgage_type"
 
     def test_every_rule_uses_a_supported_operator(self):
         for _, field in all_fields():

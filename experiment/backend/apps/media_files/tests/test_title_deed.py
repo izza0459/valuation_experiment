@@ -131,7 +131,7 @@ class TestUpload:
         assert (p.title_doc_type, p.title_doc_property_no, p.title_doc_plot_no, p.title_doc_municipality_no,
                 p.title_doc_building_no) == ("title_deed", "2304", "392", "392-123", "1")
         assert (p.building_name, p.community_name, p.ownership_name) == ("Marina Gate 1", "Marsa Dubai", "Layla Hassan")
-        assert (job.summary.bua_sqm, job.summary.bua_source) == (Decimal("120.50"), "title_deed")
+        assert (job.valuation.bua_sqm, job.valuation.bua_source) == (Decimal("120.50"), "title_deed")
         assert "Plot No. as per document" in res.json()["deed"]["filled"]
         # Saved like a person's edit: audited, to whoever uploaded the deed.
         assert AuditLog.objects.get(job=job, field_name="title_doc_plot_no").changed_by == ops
@@ -150,9 +150,9 @@ class TestUpload:
         job.summary.property_category = "villa"
         job.summary.save()
         upload(ops, job, text_pdf(VILLA_DEED))
-        summary = Job.objects.get(pk=job.pk).summary
-        assert (summary.plot_area_sqm, summary.plot_area_source) == (Decimal("418.06"), "title_deed")
-        assert summary.bua_sqm == Decimal("310.20")
+        valuation = Job.objects.get(pk=job.pk).valuation
+        assert (valuation.plot_area_sqm, valuation.plot_area_source) == (Decimal("418.06"), "title_deed")
+        assert valuation.bua_sqm == Decimal("310.20")
 
     def test_other_documents_arent_read(self, ops, job):
         res = upload(ops, job, text_pdf(UNIT_DEED), doc_type="spa")

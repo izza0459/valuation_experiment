@@ -42,7 +42,7 @@ from .maps import location_map_key
 NOT_APPLICABLE = "Not Applicable"
 EMPTY = "—"
 # Their floor prints as G (QA #19).
-VILLA_FLOOR_G = ("villa", "custom_villa", "townhouse")
+VILLA_FLOOR_G = ("villa", "custom_villa", "townhouse", "duplex")
 
 # Cited in every report (CLAUDE.md §2).
 STANDARDS = (
@@ -382,8 +382,8 @@ def commentary_facts(job) -> commentary.Facts:
     plot_bearing = summary.property_category in PLOT_BEARING_CATEGORIES
     return commentary.Facts(
         beds=summary.no_of_bedrooms,
-        bua_sqft=_dec(summary.bua_sqft),
-        plot_sqft=_dec(summary.plot_area_sqft) if plot_bearing else None,
+        bua_sqft=_dec(valuation.bua_sqft),
+        plot_sqft=_dec(valuation.plot_area_sqft) if plot_bearing else None,
         floor="G" if summary.property_category in VILLA_FLOOR_G else summary.property_floor_no,
         views=inspection.views_summary or "",
         building=prop.building_name or "",
@@ -432,7 +432,7 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
 
     plot_bearing = summary.property_category in PLOT_BEARING_CATEGORIES
     under_construction = location.property_status == "under_construction"
-    long_leasehold = summary.interest_valued == LONG_LEASEHOLD
+    long_leasehold = valuation.interest_valued == LONG_LEASEHOLD
 
     market_value = _dec(valuation.market_value)
     # A desktop valuation has no site visit: no inspection date or photographs
@@ -459,7 +459,7 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
     # of a map fetches tiles.
     location_map = location_map_key(job, prop.latitude, prop.longitude) if coordinates and with_map else ""
 
-    interest = labels("summary", "interest_valued", summary.interest_valued)
+    interest = labels("valuation", "interest_valued", valuation.interest_valued)
     category = labels("summary", "property_category", summary.property_category)
     occupancy = keep("inspection.occupancy", labels("inspection", "occupancy", inspection.occupancy))
     tenanted = inspection.occupancy in TENANTED_OCCUPANCIES
@@ -513,17 +513,17 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
         upgrades = "No"
 
     bua_text = (
-        calculations.format_bua(summary.bua_sqm, summary.bua_sqft)
-        if summary.bua_sqm is not None or summary.bua_sqft is not None else ""
+        calculations.format_bua(valuation.bua_sqm, valuation.bua_sqft)
+        if valuation.bua_sqm is not None or valuation.bua_sqft is not None else ""
     )
     # Exclusions saved before BUA was entered in sqm name the sqft field.
-    bua_key = "summary.bua_sqft" if "summary.bua_sqft" in excluded else "summary.bua_sqm"
+    bua_key = "valuation.bua_sqft" if "valuation.bua_sqft" in excluded else "valuation.bua_sqm"
     # sqm first, like BUA (QA #21); exclusions saved before name the sqft field.
     plot_text = (
-        calculations.format_sqm_area(summary.plot_area_sqm)
-        if plot_bearing and summary.plot_area_sqm is not None else ""
+        calculations.format_sqm_area(valuation.plot_area_sqm)
+        if plot_bearing and valuation.plot_area_sqm is not None else ""
     )
-    plot_key = "summary.plot_area_sqft" if "summary.plot_area_sqft" in excluded else "summary.plot_area_sqm"
+    plot_key = "valuation.plot_area_sqft" if "valuation.plot_area_sqft" in excluded else "valuation.plot_area_sqm"
 
     # Yes / Assumed, with the number of spaces when known (CRM feedback IN-02).
     parking_text = ""
@@ -543,7 +543,7 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
     ] if plot_bearing and by_storey else []
 
     # One row per floor: the ground floor (or the unit, named by its floor),
-    # then a villa's or townhouse's first floor.
+    # then the first floor of a villa, custom villa, townhouse or duplex.
     accommodation = storey_rows + _rows(
         {"floor": labels("inspection", "occupancy_title", inspection.occupancy_title)
                   or ("Ground floor" if plot_bearing else ""),
@@ -578,13 +578,14 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
             "summary.property_floor_no"),
         row("Total no. of floors", floors_text, "summary.total_floors"),
         row("Elevation above sea level",
-            f"Approximately {fmt_number(summary.ground_elevation)} m" if summary.ground_elevation is not None else "",
-            "summary.ground_elevation"),
-        row("Interest valued", interest, "summary.interest_valued"),
-        row("Lease expiry", fmt_date(summary.lease_expiry), "summary.lease_expiry", always=False)
+            f"Approximately {fmt_number(valuation.ground_elevation)} m"
+            if valuation.ground_elevation is not None else "",
+            "valuation.ground_elevation"),
+        row("Interest valued", interest, "valuation.interest_valued"),
+        row("Lease expiry", fmt_date(valuation.lease_expiry), "valuation.lease_expiry", always=False)
         if long_leasehold else None,
-        row("Acquisition method", labels("summary", "acquisition_method", summary.acquisition_method),
-            "summary.acquisition_method"),
+        row("Acquisition method", labels("valuation", "acquisition_method", valuation.acquisition_method),
+            "valuation.acquisition_method"),
         _row("Type of property", type_of_property),
         row("Views", inspection.views_summary, "inspection.front_views"),
         row("Developer", location.developer, "location.developer"),
@@ -600,6 +601,8 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
 
     valuation_summary = _rows(
         _row("Purpose of valuation", labels("instructions", "purpose", job.purpose)),
+        row("Mortgage type", labels("instructions", "mortgage_type", job.mortgage_type), "instructions.mortgage_type")
+        if job.purpose == "mortgage_security" else None,
         _row("Valuation approach", approach),
         _row("Basis of value", labels("valuation", "basis_of_valuation", valuation.basis_of_valuation)),
         _row("Standards", STANDARDS),
@@ -614,9 +617,9 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
              if valuation.market_value_rate_per_sqft else ""),
         row("Market Rent", _rent_text(valuation.market_rent),
             "valuation.market_rent", always=False),
-        row("Capacity of valuer", labels("summary", "capacity_of_valuer", summary.capacity_of_valuer),
-            "summary.capacity_of_valuer"),
-        row("Departures", summary.departures, "summary.departures"),
+        row("Capacity of valuer", labels("valuation", "capacity_of_valuer", valuation.capacity_of_valuer),
+            "valuation.capacity_of_valuer"),
+        row("Departures", valuation.departures, "valuation.departures"),
     )
 
     areas = _rows(
@@ -664,7 +667,7 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
         "purpose": labels("instructions", "purpose", job.purpose),
         "interest": interest,
         "occupancy_key": inspection.occupancy,
-        "capacity": labels("summary", "capacity_of_valuer", summary.capacity_of_valuer),
+        "capacity": labels("valuation", "capacity_of_valuer", valuation.capacity_of_valuer),
         "firm": {
             "name": settings.REPORT_FIRM_NAME,
             "legal_name": settings.REPORT_FIRM_LEGAL_NAME,
@@ -694,10 +697,10 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
         "areas": areas,
         "bua_assumed_note": (
             "The built-up area is taken from the sale and purchase agreement and is assumed to be correct."
-            if summary.bua_source == "spa" else ""
+            if valuation.bua_source == "spa" else ""
         ),
-        "bua_source": labels("summary", "bua_source", summary.bua_source),
-        "plot_source": labels("summary", "plot_area_source", summary.plot_area_source) if plot_bearing else "",
+        "bua_source": labels("valuation", "bua_source", valuation.bua_source),
+        "plot_source": labels("valuation", "plot_area_source", valuation.plot_area_source) if plot_bearing else "",
         "building_specification": building_specification,
         "accommodation": accommodation,
         "information_provided": keep(
@@ -709,7 +712,7 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
         "desktop": desktop,
         "inspector": str(job.inspected_by) if job.inspected_by else "",
         "text": {
-            "disclosure": summary.disclosure,
+            "disclosure": valuation.disclosure,
             # Yes / No, then the paragraphs adopted (report text inputs, Oct 2026).
             "assumptions": _entries(keep("summary.assumptions", summary.assumptions))
             if summary.has_assumptions else [],
@@ -719,7 +722,7 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
             # kept so older jobs still print theirs.
             "other_matters": summary.other_matters or [],
             "market_commentary": commentary.fill(
-                keep("summary.market_commentary", summary.market_commentary) or "", facts),
+                keep("valuation.market_commentary", valuation.market_commentary) or "", facts),
             "valuation_commentary": commentary.fill(
                 keep("valuation.valuation_commentary", valuation.valuation_commentary) or "", facts),
             # By property type (CRM feedback VL-04); empty boxes aren't printed.
@@ -765,7 +768,7 @@ def build_context(job, *, issued: bool | None = None, with_map: bool = True) -> 
             if valuation.market_value_rate_per_sqft else "",
             "rent": fmt_rent(valuation.market_rent) if keep("valuation.market_rent", valuation.market_rent) else "",
             "rent_plain": str(valuation.market_rent or "").replace(",", "").strip().isdigit(),
-            "bua_sqft": fmt_number(_dec(summary.bua_sqft).quantize(Decimal("1"))) if summary.bua_sqft else "",
+            "bua_sqft": fmt_number(_dec(valuation.bua_sqft).quantize(Decimal("1"))) if valuation.bua_sqft else "",
         },
         **_media_context(job, summary),
         **({"photos": [], "exec_photos": []} if desktop else {}),

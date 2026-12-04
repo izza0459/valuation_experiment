@@ -49,7 +49,7 @@ def compute(comparables: list, subject_bua_sqft, market_value=None) -> dict:
     if not usable:
         return {"error": "Tick at least one comparable with a price and a BUA."}
     if not subject_bua_sqft:
-        return {"error": "Enter the subject property's BUA on the Summary tab."}
+        return {"error": "Enter the subject property's BUA on the Valuation tab."}
 
     subject = Decimal(subject_bua_sqft)
     rates = [(c, (c.price_aed / c.bua_sqft).quantize(Decimal("0.01"))) for c in usable]
