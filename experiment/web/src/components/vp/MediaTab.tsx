@@ -22,6 +22,7 @@ import {
   type Rejected,
 } from "@/lib/media";
 import { Banner } from "./ui";
+import { WebcamCapture } from "./WebcamCapture";
 
 
 const SLOTS = [
@@ -59,6 +60,13 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
       return () => mq.removeEventListener("change", notify);
     },
     () => window.matchMedia("(pointer: coarse)").matches,
+    () => false,
+  );
+  // Desktop webcam (photos only); needs a browser that can open a camera.
+  const [webcamOpen, setWebcamOpen] = useState(false);
+  const canWebcam = useSyncExternalStore(
+    () => () => undefined,
+    () => typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia,
     () => false,
   );
   // Files waiting on the Makani/DEWA batch confirmation.
@@ -281,6 +289,11 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
             <Button disabled={uploading} onClick={() => input.current?.click()} style={{ minHeight: 44 }}>
               {copy.pick}
             </Button>
+            {kind === "photos" && !coarse && canWebcam && (
+              <Button variant="outline" disabled={uploading} onClick={() => setWebcamOpen(true)} style={{ minHeight: 44 }}>
+                Take photo with camera
+              </Button>
+            )}
             {kind === "photos" && coarse && (
               <Button variant="outline" disabled={uploading} onClick={() => libraryInput.current?.click()} style={{ minHeight: 44 }}>
                 Choose from library
@@ -363,6 +376,10 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
             <DocumentRow key={item.id} {...itemProps(item, index)} docTypes={docTypes} typeLabel={typeLabel(item.doc_type)} />
           ))}
         </div>
+      )}
+
+      {kind === "photos" && (
+        <WebcamCapture open={webcamOpen} onClose={() => setWebcamOpen(false)} onDone={(files) => chooseFiles(files)} />
       )}
 
       <Dialog
@@ -497,7 +514,7 @@ function CaptionStatus({ status, retry }: { status: CaptionState; retry: () => v
           <button
             type="button"
             onClick={retry}
-            style={{ border: 0, background: "none", padding: 0, color: "var(--text-accent)", cursor: "pointer", font: "inherit", textDecoration: "underline" }}
+            style={{ border: 0, background: "none", padding: "0 8px", minHeight: 44, color: "var(--text-accent)", cursor: "pointer", font: "inherit", textDecoration: "underline" }}
           >
             Retry
           </button>
