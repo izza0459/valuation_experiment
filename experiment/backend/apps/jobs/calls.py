@@ -9,6 +9,11 @@ permissions, the audit trail and moving the job to Inspection all apply.
 
 from __future__ import annotations
 
+from datetime import timedelta
+
+from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
 from .models import JobTabVersion, SchedulingData
 from .tabs import ValidationFailed, patch_tab
 
@@ -20,6 +25,9 @@ def log_call(job_id: int, user, data) -> dict:
     status = data.get("call_status") or ""
     remark = (data.get("call_remark") or "").strip() if isinstance(data.get("call_remark"), str) else ""
     booked = data.get("inspection_booked_at") or None
+    call_back = data.get("call_back_at") or None
+    if status == SchedulingData.ANSWERED_SCHEDULED:
+        call_back = None  # a booking clears any earlier call-back
 
     errors = {}
     if status not in dict(SchedulingData.CALL_STATUS_CHOICES) or status == SchedulingData.NOT_CALLED:
@@ -28,6 +36,15 @@ def log_call(job_id: int, user, data) -> dict:
         errors["call_remark"] = "Add a remark: why it isn't booked, or when to call back."
     if status == SchedulingData.ANSWERED_SCHEDULED and not booked:
         errors["inspection_booked_at"] = "Enter the inspection date and time."
+    if call_back is not None:
+        parsed = parse_datetime(call_back) if isinstance(call_back, str) else None
+        if parsed is None:
+            errors["call_back_at"] = "Enter a valid date and time."
+        else:
+            if timezone.is_naive(parsed):
+                parsed = timezone.make_aware(parsed)
+            if parsed < timezone.now() - timedelta(minutes=5):
+                errors["call_back_at"] = "Pick a time from now on."
     if errors:
         raise ValidationFailed(errors)
 
@@ -35,6 +52,7 @@ def log_call(job_id: int, user, data) -> dict:
         "call_status": status,
         "call_remark": remark,
         "inspection_booked_at": booked if status == SchedulingData.ANSWERED_SCHEDULED else None,
+        "call_back_at": call_back,
     }
     version = JobTabVersion.objects.filter(job_id=job_id, tab_key="scheduling").values_list("version", flat=True)
     return patch_tab(job_id, "scheduling", user, values, base_version=version.first() or 0)

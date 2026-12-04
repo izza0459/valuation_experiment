@@ -23,11 +23,11 @@ from .tabs import TabError, ValidationFailed, patch_tab
 INTAKE_FIELDS = {
     "instructions": {
         "bank", "bank_reference_no", "client_name", "purpose", "date_time_request_received",
-        "date_of_instruction", "contact_name", "contact_role", "contact_number",
+        "date_of_instruction", "contact_name", "contact_role", "contact_number", "registered_valuer",
     },
     "address": {
         "unit_number", "building_name", "community_name", "latitude", "longitude",
-        "applicant_name", "ownership_name", "registered_valuer",
+        "applicant_name", "ownership_name",
         "title_doc_type", "title_deed_no", "oqood_no", "title_doc_property_no", "title_doc_plot_no",
         "title_doc_municipality_no", "title_doc_building_no",
     },
@@ -86,8 +86,8 @@ def create_job(user, values: dict) -> Job:
     if Role.VALUER in (user.roles or []):
         if by_tab["checklist"].get("valuer") in (None, ""):
             by_tab["checklist"]["valuer"] = user.pk
-        if by_tab["address"].get("registered_valuer") in (None, ""):
-            by_tab["address"]["registered_valuer"] = by_tab["checklist"]["valuer"]
+        if by_tab["instructions"].get("registered_valuer") in (None, ""):
+            by_tab["instructions"]["registered_valuer"] = by_tab["checklist"]["valuer"]
 
     with transaction.atomic():
         job = Job(

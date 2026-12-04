@@ -175,6 +175,8 @@ class AVMRun(JobEvidence):
     created_at = models.DateTimeField(auto_now_add=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
 
+    # Unused: the reason is recorded on the Valuation tab
+    # (ValuationData.avm_deviation_reason), saved through patch_tab.
     final_value_deviation_reason = models.TextField(
         blank=True,
         help_text="Required when the valuer's final value deviates from this run by more than "

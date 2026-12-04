@@ -59,6 +59,10 @@ class TestEvidenceIsComplete:
         for i in range(3):
             assert tab_completion("evidence", visibility_context(job))["pct"] == 0
             add(dan, job, building_name=f"Tower {i}")
+        # The AVM must be run on the ticked comparables too.
+        assert tab_completion("evidence", visibility_context(job)) == {
+            "pct": 50, "missing": ["AVM run on the ticked comparables"]}
+        assert client_for(dan).post(f"/api/jobs/{job.pk}/avm/").status_code in (200, 201)
         assert tab_completion("evidence", visibility_context(job)) == {"pct": 100, "missing": []}
 
 
@@ -154,3 +158,48 @@ class TestReport:
             "type": "1 BR Apartment", "price": "1,500,000", "rate": "1,500", "transaction": "Asking Aug-26",
             "building": "Marina Gate", "rate_value": 1500.0,  # for the report's chart
         }]
+
+
+class TestAvmCheck:
+    def _run(self, dan, job, n=3):
+        for i in range(n):
+            add(dan, job, building_name=f"Tower {i}")
+        assert client_for(dan).post(f"/api/jobs/{job.pk}/avm/").status_code in (200, 201)
+        return Job.objects.get(pk=job.pk)
+
+    def test_no_run(self, job):
+        from apps.evidence.service import avm_check
+
+        check = avm_check(job)
+        assert check["run_id"] is None and check["over_threshold"] is False and check["stale"] is False
+
+    def test_ticking_another_comparable_makes_it_stale(self, job, dan):
+        from apps.evidence.service import avm_check
+
+        job = self._run(dan, job)
+        assert avm_check(job)["stale"] is False
+        add(dan, job, building_name="Tower 9")
+        check = avm_check(job)
+        assert check["stale"] and "The ticked comparables changed since it ran." in check["stale_reasons"]
+
+    def test_changing_the_bua_makes_it_stale(self, job, dan):
+        from apps.evidence.service import avm_check
+
+        job = self._run(dan, job)
+        job.valuation.bua_sqft = Decimal("1100")
+        job.valuation.save()
+        check = avm_check(Job.objects.get(pk=job.pk))
+        assert "The BUA changed since it ran." in check["stale_reasons"]
+
+    def test_deviation_over_and_within_the_threshold(self, job, dan):
+        from apps.evidence.service import avm_check
+
+        job = self._run(dan, job)
+        suggested = Decimal(avm_check(job)["suggested_value"])
+        over = avm_check(job, market_value=suggested * Decimal("1.133"))
+        assert over["over_threshold"] is True and over["deviation_pct"] == "13.3"
+        assert avm_check(job, market_value=suggested * Decimal("1.05"))["over_threshold"] is False
+
+    def test_state_includes_the_check(self, job, dan):
+        state = client_for(dan).get(f"/api/jobs/{job.pk}/evidence/").json()
+        assert state["threshold_pct"] == "10.0" and state["check"]["run_id"] is None

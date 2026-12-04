@@ -147,3 +147,35 @@ class TestPresetValues:
             field_key="property_category", value="townhouse", label="Townhouse / Terraced"
         )
         assert option.value == "townhouse"
+
+
+class TestGroupsAndAvmFields:
+    def test_every_field_has_a_group_key_and_every_tab_a_groups_list(self):
+        for tab in TABS:
+            assert isinstance(tab["groups"], list)
+            keys = {g["key"] for g in tab["groups"]}
+            for field in tab["fields"]:
+                assert "group" in field
+                if field["group"]:
+                    assert field["group"] in keys, (tab["key"], field["key"])
+
+    def test_registered_valuer_is_on_instructions_in_the_signing_valuer_group(self):
+        assert find_field("instructions", "registered_valuer")["group"] == "responsibility"
+        assert "registered_valuer" not in [f["key"] for f in get_tab("address")["fields"]]
+        assert get_tab("instructions")["fields"][-1]["key"] == "registered_valuer"
+        assert len(get_tab("instructions")["groups"]) == 5 and len(get_tab("address")["groups"]) == 3
+
+    def test_the_deviation_reason_is_internal(self):
+        from apps.jobs.field_config import REPORT_OPTIONAL
+
+        field = find_field("valuation", "avm_deviation_reason")
+        assert field["report"] == "internal" and field["report_optional"] is False
+        assert field["visible_if"] == {"field": "avm.over_threshold", "op": "is_true"}
+        assert "avm_deviation_reason" not in REPORT_OPTIONAL.get("valuation", [])
+
+    def test_storage_resolves(self):
+        from apps.jobs.tabs import resolve_storage
+
+        for tab, key in (("valuation", "avm_deviation_reason"), ("scheduling", "call_back_at"),
+                         ("instructions", "registered_valuer")):
+            assert resolve_storage(tab, key) is not None

@@ -918,3 +918,49 @@ class TestReinstatementValue:
         job.valuation.save()
         job.refresh_from_db()
         assert "Reinstatement Value (AED)" not in tab_completion("valuation", visibility_context(job))["missing"]
+
+
+class TestAvmDeviationAndSigningValuer:
+    REASON = "Reason the Market Value differs from the AVM"
+
+    def _with_run(self, job, market_value):
+        from decimal import Decimal
+
+        from apps.evidence.models import AVMRun
+
+        job.valuation.bua_sqft = Decimal("1000")
+        job.valuation.market_value = Decimal(market_value)
+        job.valuation.save()
+        AVMRun.objects.create(job=job, job_version=job.version, suggested_value=Decimal("1000000"),
+                              low_value=Decimal("950000"), high_value=Decimal("1050000"),
+                              aed_per_sqft=Decimal("1000"), confidence="medium",
+                              inputs={"comparable_ids": []}, workings={"subject_bua_sqft": "1000"})
+        return Job.objects.get(pk=job.pk)
+
+    def completion(self, job):
+        return tabs.job_tab_state(Job.objects.get(pk=job.pk))["valuation"]["completion"]["missing"]
+
+    def test_over_threshold_requires_the_reason(self, job, dan):
+        job = self._with_run(job, "1200000")
+        detail = client_for(dan).get(f"/api/jobs/{job.pk}/").json()
+        assert detail["avm_check"]["over_threshold"] is True and detail["avm_check"]["threshold_pct"] == "10.0"
+        assert self.REASON in self.completion(job)
+        version = detail["tabs"]["valuation"]["version"]
+        res = patch(client_for(dan), job, "valuation",
+                    {"avm_deviation_reason": "Recent sales in the tower were distressed"}, base_version=version)
+        assert res.status_code == 200, res.json()
+        assert self.REASON not in self.completion(job)
+
+    def test_within_threshold_does_not_ask(self, job):
+        job = self._with_run(job, "1050000")
+        assert self.REASON not in self.completion(job)
+
+    def test_a_stale_base_version_conflicts(self, job, dan):
+        job = self._with_run(job, "1200000")
+        patch(client_for(dan), job, "valuation", {"avm_deviation_reason": "a"})
+        assert patch(client_for(dan), job, "valuation", {"avm_deviation_reason": "b"}).status_code == 409
+
+    def test_registered_valuer_is_saved_on_instructions_not_address(self, job, dan):
+        assert patch(client_for(dan), job, "instructions", {"registered_valuer": dan.pk}).status_code == 200
+        res = patch(client_for(dan), job, "address", {"registered_valuer": dan.pk})
+        assert res.status_code == 400 and "Unknown field" in str(res.json())
