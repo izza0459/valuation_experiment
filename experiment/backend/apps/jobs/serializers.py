@@ -1,6 +1,7 @@
 from rest_framework import serializers
 
 from .models import ChecklistData, InspectionData, Job, LocationData, Property, SummaryData, ValuationData
+from .workflow import JobStatus
 
 
 class PropertySerializer(serializers.ModelSerializer):
@@ -109,6 +110,29 @@ def lead_checks(job) -> list[dict]:
     ]
 
 
+def return_comment_payload(c) -> dict:
+    return {
+        "id": c.id, "text": c.text, "by": str(c.by) if c.by else "", "at": c.created_at,
+        "reply": c.reply, "replied_by": str(c.replied_by) if c.replied_by else "", "replied_at": c.replied_at,
+        "resolved": c.resolved_at is not None,
+        "resolved_by": str(c.resolved_by) if c.resolved_by else "", "resolved_at": c.resolved_at,
+    }
+
+
+def _signatory(role: str, label: str, user, signed_at) -> dict:
+    profile = getattr(user, "valuer_profile", None) if user else None
+    return {
+        "role": role, "label": label,
+        "name": str(user) if user else "",
+        "rera_no": profile.rera_registration_no if profile else "",
+        "rics_no": profile.rics_membership_no if profile else "",
+        "licence_expiry": profile.rera_licence_expiry if profile else None,
+        "licence_valid": bool(profile and profile.is_licence_valid),
+        "signed": signed_at is not None,
+        "signed_at": signed_at,
+    }
+
+
 class JobDetailSerializer(serializers.ModelSerializer):
     property = PropertySerializer(read_only=True)
     property_label = serializers.CharField(source="property.__str__", read_only=True)
@@ -143,6 +167,11 @@ class JobDetailSerializer(serializers.ModelSerializer):
     # Every call made to book the inspection, newest first (CRM feedback SC-04).
     call_log = serializers.SerializerMethodField()
     avm_check = serializers.SerializerMethodField()
+    # Review as a conversation: the reviewer's return comments with the valuer's
+    # reply and a resolved state (plain history, never a blocker), and who signs.
+    return_comments = serializers.SerializerMethodField()
+    can_resolve_return_comments = serializers.SerializerMethodField()
+    signatories = serializers.SerializerMethodField()
     # The peer reviewer's wording changes, and whether this user may accept them (PR-01).
     reviewer_edits = serializers.SerializerMethodField()
     can_accept_reviewer_edits = serializers.SerializerMethodField()
@@ -239,6 +268,31 @@ class JobDetailSerializer(serializers.ModelSerializer):
         user = self.context["request"].user
         return is_platform_admin(user) or "valuer" in roles_on_job(user, job)
 
+    def get_return_comments(self, job) -> list:
+        return [
+            return_comment_payload(c)
+            for c in job.return_comments.select_related("by", "replied_by", "resolved_by")
+        ]
+
+    def get_can_resolve_return_comments(self, job) -> bool:
+        from apps.accounts.models import Role
+
+        from .transitions import held_roles
+
+        return job.status == JobStatus.PEER_REVIEW and Role.PEER_REVIEWER in held_roles(
+            self.context["request"].user, job
+        )
+
+    def get_signatories(self, job) -> list:
+        sent = job.transitions.filter(to_status=JobStatus.PEER_REVIEW).order_by("-created_at", "-id").first()
+        return [
+            _signatory("signing_valuer", "Signing valuer", job.registered_valuer, sent.created_at if sent else None),
+            _signatory(
+                "second_signature", "Second signature (peer reviewer)",
+                job.counter_signatory or job.peer_reviewer, job.countersigned_at,
+            ),
+        ]
+
     def get_avm_check(self, job) -> dict:
         from apps.evidence.service import avm_check
 
@@ -285,7 +339,12 @@ class JobDetailSerializer(serializers.ModelSerializer):
 
     def get_issued_report(self, job):
         version = job.report_versions.filter(issued_at__isnull=False).order_by("-issued_at").first()
-        return {"id": version.id, "issued_at": version.issued_at} if version else None
+        if version is None:
+            return None
+        return {
+            "id": version.id, "issued_at": version.issued_at,
+            "filename": f"{job.file_stem}.pdf", "job_version": version.job_version,
+        }
 
     def get_revision(self, job):
         revision = job.reissues.order_by("-version").first()

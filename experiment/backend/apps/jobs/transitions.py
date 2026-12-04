@@ -22,7 +22,7 @@ from apps.accounts.permissions import is_platform_admin, may_review_own_work, ro
 from apps.audit.middleware import acting_as
 
 from .field_config import TABS, stage_tabs, where
-from .models import Job, JobTransition
+from .models import Job, JobTransition, ReturnComment
 from .tabs import MEDIA_TABS, NotPermitted, TabError, media_completion, tab_completion, visibility_context
 from .workflow import (
     PRE_REVIEW_STATUSES,
@@ -357,9 +357,24 @@ def perform_transition(job_id: int, user, from_status: str, to_status: str, comm
             except TransitionError as exc:
                 raise NotAllowed(str(exc)) from exc
 
-            JobTransition.objects.create(
+            transition = JobTransition.objects.create(
                 job=job, from_status=from_status, to_status=to_status, by=user, comments=comments
             )
+            if to_status == JobStatus.VALUATION_IN_PROGRESS and from_status in (
+                JobStatus.PEER_REVIEW,
+                JobStatus.APPROVED_SIGNED,
+            ):
+                # Return to valuer / Reopen: keep what was asked as its own record.
+                ReturnComment.objects.create(job=job, transition=transition, text=comments, by=user)
+            elif to_status == JobStatus.PEER_REVIEW and comments:
+                # Resend: the valuer's optional reply goes on every comment not yet answered.
+                # Saved one by one, not a bulk update, so each is audit-logged.
+                replied_at = timezone.now()
+                for comment in job.return_comments.filter(replied_at__isnull=True):
+                    comment.reply = comments
+                    comment.replied_by = user
+                    comment.replied_at = replied_at
+                    comment.save()
 
     if to_status == JobStatus.ISSUED:
         from apps.reports.tasks import request_issue  # the reports app depends on this one

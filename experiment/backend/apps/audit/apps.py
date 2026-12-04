@@ -12,6 +12,7 @@ class AuditConfig(AppConfig):
             Job,
             LocationData,
             Property,
+            ReturnComment,
             SummaryData,
             ValuationData,
         )
@@ -42,6 +43,7 @@ class AuditConfig(AppConfig):
         track_model(InspectionData, get_job=lambda instance: instance.job)
         track_model(LocationData, get_job=lambda instance: instance.job)
         track_model(ValuationData, get_job=lambda instance: instance.job)
+        track_model(ReturnComment, get_job=lambda instance: instance.job)
 
         # Photographs and documents are report content: captions, what is
         # included, order and removals are all part of the trail.
