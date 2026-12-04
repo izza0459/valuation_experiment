@@ -10,7 +10,7 @@
  *  - hash routing replaced with next/navigation
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -386,13 +386,33 @@ export function Section({
 /** An ⓘ that explains what it sits next to, on hover, focus or tap. The app
  * keeps explanations here rather than as text on the screen. */
 export function Tip({ text, size = 15 }: { text?: React.ReactNode; size?: number }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
   if (!text) return null;
+  // A button, so a tap opens it on touch devices (hover alone is unreliable on iPad Safari).
   return (
-    <span className="tip" tabIndex={0} role="note" aria-label={typeof text === "string" ? text : undefined}
-      onClick={(e) => e.stopPropagation()}>
+    <button ref={ref} type="button" className={"tip" + (open ? " open" : "")} aria-expanded={open}
+      aria-label="More information" aria-describedby={id}
+      onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}>
       <Icon name="info" size={size} />
-      <span className="tip-body" role="tooltip">{text}</span>
-    </span>
+      <span className="tip-body" role="tooltip" id={id}>{text}</span>
+    </button>
   );
 }
 
@@ -407,6 +427,10 @@ export const F = ({
   optional,
   error,
   helper,
+  htmlFor,
+  required,
+  helperVisible,
+  errorId,
 }: {
   label: React.ReactNode;
   src?: string;
@@ -416,15 +440,27 @@ export const F = ({
   optional?: boolean;
   error?: React.ReactNode;
   helper?: React.ReactNode;
+  /** The id of the control: the label text becomes a real label. */
+  htmlFor?: string;
+  required?: boolean;
+  /** Show the helper as text under the input instead of an ⓘ. */
+  helperVisible?: boolean;
+  errorId?: string;
 }) => (
   <div style={{ gridColumn: span ? `span ${span}` : undefined, minWidth: 0 }}>
     <div className="row" style={{ justifyContent: "space-between", marginBottom: 6, gap: 8 }}>
       <span className="row" style={{ fontSize: 14, color: "var(--text-secondary)", gap: 6, minWidth: 0 }}>
         <span>
-          {label}
+          {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : label}
           {optional && <span style={{ color: "var(--text-muted)" }}> (optional)</span>}
+          {required && (
+            <>
+              <span aria-hidden="true" style={{ color: "var(--text-accent)" }}> *</span>
+              <span className="sr-only"> (required)</span>
+            </>
+          )}
         </span>
-        <Tip text={helper} />
+        {!helperVisible && <Tip text={helper} />}
       </span>
       <span className="row" style={{ gap: 6 }}>
         {badge && <Tag tone="amber">{badge}</Tag>}
@@ -432,7 +468,12 @@ export const F = ({
       </span>
     </div>
     {children}
-    {error && <div style={{ color: "var(--text-error)", fontSize: 13, marginTop: 4 }}>{error}</div>}
+    {helperVisible && helper && (
+      <div id={htmlFor ? `${htmlFor}-help` : undefined} style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 4 }}>{helper}</div>
+    )}
+    {error && (
+      <div id={errorId} role={errorId ? "alert" : undefined} style={{ color: "var(--text-error)", fontSize: 13, marginTop: 4 }}>{error}</div>
+    )}
   </div>
 );
 

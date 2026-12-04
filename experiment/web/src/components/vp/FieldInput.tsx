@@ -29,7 +29,13 @@ type Props = {
   propertyCategory?: string;
   /** The rest of the tab's values (the storeys follow the floors and basement). */
   siblings?: Record<string, unknown>;
+  /** The control's id (the label's htmlFor), and its required / described-by semantics. */
+  id?: string;
+  required?: boolean;
+  describedBy?: string;
 };
+
+type A11y = Record<string, unknown>;
 
 /** Storeys of a villa, townhouse, duplex or custom villa (backend apps/jobs/constants.STOREYS). */
 const STOREYS: [string, string][] = [
@@ -72,7 +78,8 @@ function toLocalInput(iso: unknown): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function FieldInput({ field, value, onChange, options, users, readOnly, invalid, propertyCategory, siblings }: Props) {
+export function FieldInput({ field, value, onChange, options, users, readOnly, invalid, propertyCategory, siblings, id, required, describedBy }: Props) {
+  const a11y: A11y = { id, "aria-required": required || undefined, "aria-invalid": invalid || undefined, "aria-describedby": describedBy };
   const choices = field.type === "user" ? users : options;
 
   if (readOnly) return <ReadOnlyValue field={field} value={value} choices={choices} />;
@@ -83,31 +90,32 @@ export function FieldInput({ field, value, onChange, options, users, readOnly, i
       // rest (050 123 4567 -> +971 50 123 4567).
       if (field.key === "contact_number") {
         return (
-          <Input type="tel" inputMode="tel" placeholder="+971 50 123 4567" value={str(value)} invalid={invalid}
+          <Input {...a11y} type="tel" inputMode="tel" placeholder="+971 50 123 4567" value={str(value)} invalid={invalid}
             onFocus={() => !str(value) && onChange("+971 ")} onChange={(e) => onChange(e.target.value)} />
         );
       }
-      return <Input value={str(value)} invalid={invalid} onChange={(e) => onChange(e.target.value)} />;
+      return <Input {...a11y} value={str(value)} invalid={invalid} onChange={(e) => onChange(e.target.value)} />;
 
     case "textarea":
-      return <Textarea rows={3} value={str(value)} invalid={invalid} onChange={(e) => onChange(e.target.value)} />;
+      return <Textarea {...a11y} rows={3} value={str(value)} invalid={invalid} onChange={(e) => onChange(e.target.value)} />;
 
     case "number":
     case "decimal":
       if (KEEPS_DECIMALS.has(field.key) || NO_SEPARATORS.has(field.key)) {
         return (
-          <Input className="num" inputMode="decimal" value={str(value)} invalid={invalid}
+          <Input {...a11y} className="num" inputMode="decimal" value={str(value)} invalid={invalid}
             onChange={(e) => onChange(e.target.value)} />
         );
       }
-      return <WholeNumberInput value={value} invalid={invalid} onChange={onChange} />;
+      return <WholeNumberInput a11y={a11y} value={value} invalid={invalid} onChange={onChange} />;
 
     case "names":
-      return <NamesInput value={value} invalid={invalid} onChange={onChange} />;
+      return <NamesInput a11y={a11y} value={value} invalid={invalid} onChange={onChange} />;
 
     case "boolean":
       return (
         <Dropdown
+          a11y={a11y}
           value={value === true ? "yes" : value === false ? "no" : ""}
           choices={[{ value: "yes", label: "Yes" }, { value: "no", label: "No" }] as Option[]}
           invalid={invalid}
@@ -133,7 +141,7 @@ export function FieldInput({ field, value, onChange, options, users, readOnly, i
         const listId = `suggest-${field.key}`;
         return (
           <>
-            <Input list={listId} value={str(value)} invalid={invalid} onChange={(e) => onChange(e.target.value)} />
+            <Input {...a11y} list={listId} value={str(value)} invalid={invalid} onChange={(e) => onChange(e.target.value)} />
             <datalist id={listId}>
               {options.map((o) => (
                 <option key={String(o.value)} value={o.label} />
@@ -142,14 +150,15 @@ export function FieldInput({ field, value, onChange, options, users, readOnly, i
           </>
         );
       }
-      return <Dropdown value={value} choices={options} invalid={invalid} onChange={onChange} />;
+      return <Dropdown a11y={a11y} value={value} choices={options} invalid={invalid} onChange={onChange} />;
 
     case "user":
-      return <Dropdown value={value} choices={users} invalid={invalid} onChange={onChange} />;
+      return <Dropdown a11y={a11y} value={value} choices={users} invalid={invalid} onChange={onChange} />;
 
     case "multiselect":
       return (
         <MultiDropdown
+          a11y={a11y}
           value={Array.isArray(value) ? (value as string[]) : []}
           options={options}
           custom={Boolean(field.custom)}
@@ -316,10 +325,11 @@ function CustomEntry({ onAdd }: { onAdd: (text: string) => void }) {
 /** Figures are typed with or without thousands separators and shown with
  * them; the server rounds to whole numbers. The text stays as typed while
  * the field has focus, so the cursor never jumps. */
-function WholeNumberInput({ value, invalid, onChange }: { value: unknown; invalid?: boolean; onChange: (v: unknown) => void }) {
+function WholeNumberInput({ a11y, value, invalid, onChange }: { a11y?: A11y; value: unknown; invalid?: boolean; onChange: (v: unknown) => void }) {
   const [focused, setFocused] = useState(false);
   return (
     <Input
+      {...a11y}
       className="num"
       inputMode="decimal"
       value={focused ? str(value) : formatWhole(value)}
@@ -332,7 +342,7 @@ function WholeNumberInput({ value, invalid, onChange }: { value: unknown; invali
 }
 
 /** Several names (owners, applicants): one line each, add or remove. */
-function NamesInput({ value, invalid, onChange }: { value: unknown; invalid?: boolean; onChange: (v: unknown) => void }) {
+function NamesInput({ a11y, value, invalid, onChange }: { a11y?: A11y; value: unknown; invalid?: boolean; onChange: (v: unknown) => void }) {
   const names = Array.isArray(value) ? (value as string[]) : str(value) ? [str(value)] : [];
   const rows = names.length ? names : [""];
   const set = (next: string[]) => onChange(next);
@@ -342,6 +352,7 @@ function NamesInput({ value, invalid, onChange }: { value: unknown; invalid?: bo
         <div key={i} className="row" style={{ gap: 8 }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <Input
+              {...(i === 0 ? a11y : {})}
               value={name}
               invalid={invalid && i === 0}
               placeholder={i === 0 ? "Enter name" : "Enter another name"}
@@ -372,6 +383,7 @@ function NamesInput({ value, invalid, onChange }: { value: unknown; invalid?: bo
 /** Several choices from a list, as a dropdown: the selection reads in the
  * box, ticked in the list it opens. Custom entries (typed in) are kept. */
 export function MultiDropdown({
+  a11y,
   value,
   options,
   custom,
@@ -379,6 +391,7 @@ export function MultiDropdown({
   onChange,
   searchable = false,
 }: {
+  a11y?: A11y;
   value: string[];
   options: Option[];
   custom: boolean;
@@ -409,7 +422,7 @@ export function MultiDropdown({
   }
   return (
     <div ref={ref} className="multi-dd">
-      <button type="button" className={"multi-dd-box" + (invalid ? " invalid" : "")} aria-expanded={open}
+      <button type="button" {...a11y} className={"multi-dd-box" + (invalid ? " invalid" : "")} aria-expanded={open}
         onClick={() => setOpen(!open)}>
         <span className={summary ? "" : "placeholder"}>{summary || "Select…"}</span>
         {value.length > 1 && <span className="multi-dd-count">{value.length}</span>}
@@ -445,11 +458,13 @@ export function MultiDropdown({
 }
 
 function Dropdown({
+  a11y,
   value,
   choices,
   invalid,
   onChange,
 }: {
+  a11y?: A11y;
   value: unknown;
   choices: Option[];
   invalid?: boolean;
@@ -460,9 +475,10 @@ function Dropdown({
     const picked = choices.find((o) => String(o.value) === v);
     onChange(picked ? picked.value : "");
   };
-  if (choices.some((o) => o.group)) return <GroupedSelect value={str(value)} choices={choices} invalid={invalid} onPick={pick} />;
+  if (choices.some((o) => o.group)) return <GroupedSelect a11y={a11y} value={str(value)} choices={choices} invalid={invalid} onPick={pick} />;
   return (
     <Select
+      {...a11y}
       value={str(value)}
       invalid={invalid}
       placeholder="Select…"
@@ -474,13 +490,13 @@ function Dropdown({
 
 /** A dropdown with its options under headings (Residential / Commercial),
  * styled as the design system's Select, which has no groups. */
-function GroupedSelect({ value, choices, invalid, onPick }: {
-  value: string; choices: Option[]; invalid?: boolean; onPick: (v: string) => void;
+function GroupedSelect({ a11y, value, choices, invalid, onPick }: {
+  a11y?: A11y; value: string; choices: Option[]; invalid?: boolean; onPick: (v: string) => void;
 }) {
   const groups = [...new Set(choices.map((o) => o.group ?? ""))];
   return (
     <div className="gselect">
-      <select value={value} onChange={(e) => onPick(e.target.value)} className={(invalid ? "invalid " : "") + (value ? "" : "empty")}>
+      <select {...a11y} value={value} onChange={(e) => onPick(e.target.value)} className={(invalid ? "invalid " : "") + (value ? "" : "empty")}>
         <option value="">Select…</option>
         {groups.map((g) => {
           const items = choices.filter((o) => (o.group ?? "") === g).map((o) => (
