@@ -248,3 +248,37 @@ class TestReferenceNumbers:
                 .bayut_internal_reference_no for _ in range(2)]
         assert all(len(r) == 5 and r.isdigit() for r in refs)
         assert int(refs[1]) == int(refs[0]) + 1
+
+
+class TestTitleDocumentAtIntake:
+    def test_the_title_document_and_its_numbers_can_be_given(self, admin, bank):
+        res = create(admin, {
+            "bank": bank.pk, "title_doc_type": "title_deed", "title_deed_no": "TD-1",
+            "title_doc_property_no": "P1", "title_doc_plot_no": "L2", "title_doc_municipality_no": "M3",
+            "title_doc_building_no": "B4", "property_category": "apartment"})
+        assert res.status_code == 201, res.json()
+        job = Job.objects.get(pk=res.json()["id"])
+        p = job.property
+        assert (p.title_doc_type, p.title_deed_no, p.title_doc_property_no, p.title_doc_plot_no,
+                p.title_doc_municipality_no, p.title_doc_building_no) == ("title_deed", "TD-1", "P1", "L2", "M3", "B4")
+        assert job.summary.property_category == "apartment"
+
+    def test_an_oqood_and_its_number(self, admin, bank):
+        res = create(admin, {"bank": bank.pk, "title_doc_type": "oqood", "oqood_no": "OQ-9"})
+        assert res.status_code == 201, res.json()
+        p = Job.objects.get(pk=res.json()["id"]).property
+        assert (p.title_doc_type, p.oqood_no) == ("oqood", "OQ-9")
+
+    def test_an_unknown_title_document_type_is_refused(self, admin, bank):
+        before = Job.objects.count()
+        res = create(admin, {"bank": bank.pk, "title_doc_type": "napkin"})
+        assert res.status_code == 400
+        assert "title_doc_type" in res.json()["errors"]
+        assert Job.objects.count() == before
+
+    def test_options_list_document_types(self, admin):
+        client = APIClient()
+        client.force_authenticate(admin)
+        body = client.get("/api/options/").json()
+        assert "oqood" in [o["value"] for o in body["document_type"]]
+        assert "oqood" in [o["value"] for o in body["title_doc_type"]]

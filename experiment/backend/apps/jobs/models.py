@@ -63,6 +63,8 @@ class Property(SoftDeleteModel):
         ("other", "Other"),
     ]
     title_doc_type = models.CharField(max_length=40, choices=TITLE_DOC_TYPES, blank=True)
+    title_deed_no = models.CharField(max_length=100, blank=True)
+    oqood_no = models.CharField(max_length=100, blank=True)
     title_doc_property_no = models.CharField(max_length=100, blank=True)
     title_doc_plot_no = models.CharField(max_length=100, blank=True)
     title_doc_municipality_no = models.CharField(max_length=100, blank=True)

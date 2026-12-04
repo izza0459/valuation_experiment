@@ -67,6 +67,9 @@ class OptionsView(APIView):
                 if f["options_key"]:
                     keys[f["options_key"]] = f["free_text"]
         payload = {key: options_for(key, free_text=free) for key, free in keys.items()}
+        # The document types ops pick on New instruction; not a field's own
+        # options_key, so added here (title_doc_type, if a field uses it, wins).
+        payload.setdefault("document_type", options_for("document_type"))
         payload["users"] = user_options()
         return Response(payload)
 

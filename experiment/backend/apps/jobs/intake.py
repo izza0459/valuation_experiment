@@ -18,8 +18,8 @@ from apps.banks.models import Bank
 from .models import Job, Property
 from .tabs import TabError, ValidationFailed, patch_tab
 
-# What the intake form may set, by the tab that stores it. Title-document
-# details and the rest are entered in the workspace afterwards.
+# What the intake form may set, by the tab that stores it. The title document
+# and its numbers may be given here; the rest is entered in the workspace afterwards.
 INTAKE_FIELDS = {
     "instructions": {
         "bank", "bank_reference_no", "client_name", "purpose", "date_time_request_received",
@@ -28,6 +28,8 @@ INTAKE_FIELDS = {
     "address": {
         "unit_number", "building_name", "community_name", "latitude", "longitude",
         "applicant_name", "ownership_name", "registered_valuer",
+        "title_doc_type", "title_deed_no", "oqood_no", "title_doc_property_no", "title_doc_plot_no",
+        "title_doc_municipality_no", "title_doc_building_no",
     },
     "checklist": {"inspected_by", "valuer", "peer_reviewer"},
     "summary": {"property_category"},

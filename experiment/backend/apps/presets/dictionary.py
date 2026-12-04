@@ -44,6 +44,7 @@ PRESETS = {
     "title_doc_type": [
         o("Title Deed"), o("Initial Contract of Sale"), o("Sales and Purchase Agreement (SPA)", "spa"),
         o("Usufruct Certificate"), o("Sale Certificate"), o("Site Plan"), o("Site Affection Plan"),
+        o("Oqood"),
     ],
     "emirate": [
         o("Dubai"), o("Sharjah"), o("Ras Al Khaimah"), o("Umm Al Quwain"), o("Ajman"), o("Fujairah"),
