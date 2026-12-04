@@ -6,8 +6,8 @@
  * The job moves through five stages, shown as the main tabs, each with the
  * person responsible for it:
  *
- *   Setup (ops) → Inspection (valuer) → Valuation (valuer)
- *     → Review (peer reviewer) → Send to bank (ops)
+ *   Setup (Ops) → Scheduling (Ops) → Inspection (valuer) → Valuation (valuer)
+ *     → Review (peer reviewer) → Send to bank (Ops)
  *
  * A stage's sections (the data-entry tabs from the field config) sit under
  * it as an accordion: each shows its progress, and opens to its form; the
@@ -27,7 +27,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiFetch } from "@/lib/api";
 import { ReportFieldsDialog } from "@/components/vp/ReportFieldsDialog";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Avatar, Button, Icon } from "@/design-system";
 import { Banner, LocationPath, Shell } from "@/components/vp/ui";
 import { EvidenceTab } from "@/components/vp/EvidenceTab";
@@ -35,9 +34,10 @@ import { FitText } from "@/components/vp/FitText";
 import { ReportActions } from "@/components/vp/ReportActions";
 import { ReassignDialog } from "@/components/vp/ReassignDialog";
 import { CallForm } from "@/components/vp/CallForm";
+import { ReviseButton } from "@/components/vp/ReviseButton";
 
 /** Logged together with Save call (CallForm), not autosaved field by field. */
-const CALL_FIELDS = ["call_status", "call_remark", "inspection_booked_at"];
+const CALL_FIELDS = ["call_status", "call_remark", "call_back_at", "inspection_booked_at"];
 import { ReviewPanel, SendPanel } from "@/components/vp/ReviewPanel";
 import { LostDialog } from "@/components/vp/LostDialog";
 import { RightPanel } from "@/components/vp/RightPanel";
@@ -53,7 +53,7 @@ type NavStage = "setup" | "scheduling" | "inspection" | "valuation" | "review" |
 /** The main tabs, and whose stage each is (a role on the job). */
 const NAV: { key: NavStage; label: string; role: string; roleLabel: string }[] = [
   { key: "setup", label: "Setup", role: "admin", roleLabel: "Ops" },
-  { key: "scheduling", label: "Scheduling", role: "inspector", roleLabel: "Inspector" },
+  { key: "scheduling", label: "Scheduling", role: "admin", roleLabel: "Ops" },
   { key: "inspection", label: "Inspection", role: "valuer", roleLabel: "Valuer" },
   { key: "valuation", label: "Valuation", role: "valuer", roleLabel: "Valuer" },
   { key: "review", label: "Review", role: "peer_reviewer", roleLabel: "Peer reviewer" },
@@ -94,11 +94,12 @@ export function JobDetailClient({ id }: { id: string }) {
   const { data: tabs, isLoading: tabsLoading } = useFieldConfig();
   const { data: me } = useMe();
   const [active, setActive] = useState<string | null>(null);
-  // A small notification card (top right) that goes after 5 seconds: what
-  // stops moving on, or which stage the job has moved to.
+  // A small notification card (top right): what stops moving on, or which
+  // stage the job has moved to. Green ones go after 5 seconds; red ones stay
+  // until dismissed or another section is opened.
   const [notice, setNotice] = useState<{ tone: "red" | "green"; title: string; lines?: string[] } | null>(null);
   useEffect(() => {
-    if (!notice) return;
+    if (!notice || notice.tone === "red") return;
     const timer = window.setTimeout(() => setNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [notice]);
@@ -379,6 +380,7 @@ export function JobDetailClient({ id }: { id: string }) {
     open(key, target);
   };
   const open = (key: string, target: (typeof pages)[number] | undefined) => {
+    setNotice(null);
     if (target && target.stage !== current.stage && STAGE_ORDER.indexOf(target.stage) > STAGE_ORDER.indexOf(current.stage)) {
       setNotice({ tone: "green", title: `On to ${stageLabel(target.stage)}` });
     }
@@ -431,6 +433,27 @@ export function JobDetailClient({ id }: { id: string }) {
   const hidePanel = () => { focusAfterToggle.current = "lead-panel-show"; setPanelHidden(true); };
   const showPanelAgain = () => { focusAfterToggle.current = "lead-panel-hide"; setPanelHidden(false); };
 
+  /** A section's heading with how much of it is left. */
+  const sectionHeading = (p: Page) => {
+    const c = job.tabs[p.key]?.completion;
+    const left = c?.missing.length ?? 0;
+    const done = c ? c.pct === 100 : false;
+    return (
+      <h3 className="row" style={{ fontSize: 16, fontWeight: 700, margin: "0 0 8px", gap: 8 }}>
+        {p.label}
+        {c && (
+          <span style={{
+            fontSize: 12, fontWeight: 600, padding: "2px 8px", borderRadius: 999,
+            background: done ? "var(--green-50)" : "var(--amber-50)",
+            color: done ? "var(--green-600)" : "var(--amber-600)",
+          }}>
+            {done ? "Complete" : `${left} required left`}
+          </span>
+        )}
+      </h3>
+    );
+  };
+
   /** One section's form (or Evidence's table), as it was shown on its own. */
   const sectionBody = (page: Page) => {
     if (page.key === "evidence") {
@@ -450,14 +473,12 @@ export function JobDetailClient({ id }: { id: string }) {
           .filter((p) => p.within === page.key && p.tab && job.tabs[p.key])
           .map((p) => (
             <div key={p.key} style={{ marginBottom: 24, paddingBottom: 8, borderBottom: "1px solid var(--border-divider)" }}>
-              <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>{p.label}</div>
+              {sectionHeading(p)}
               <TabEditor key={p.key} jobId={id} tab={p.tab!} state={job.tabs[p.key]} allValues={allValues}
                 suggestions={job.suggestions} canDecide={job.can_decide_suggestions} />
             </div>
           ))}
-        {pages.some((p) => p.within === page.key) && (
-          <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>{page.label}</div>
-        )}
+        {page.key !== "review" && page.key !== "send" && sectionHeading(page)}
         {/* Keyed so each section keeps its own autosave state. */}
         <TabEditor key={page.key} jobId={id} tab={page.tab} state={job.tabs[page.key]} allValues={allValues}
           omit={page.key === "scheduling" ? CALL_FIELDS : undefined}
@@ -557,15 +578,16 @@ export function JobDetailClient({ id }: { id: string }) {
 
       {notice && (
         <div
-          role="status"
-          aria-live="polite"
+          role={notice.tone === "red" ? "alert" : "status"}
+          aria-live={notice.tone === "red" ? undefined : "polite"}
           className="notice"
           style={{ borderLeft: `4px solid ${notice.tone === "red" ? "var(--text-error)" : "var(--green-600)"}` }}
         >
           <div className="row" style={{ justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
             <b style={{ fontSize: 14, fontWeight: 700 }}>{notice.title}</b>
-            <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)}
-              style={{ border: 0, background: "none", cursor: "pointer", padding: 0, display: "flex" }}>
+            <button type="button" aria-label="Dismiss message" onClick={() => setNotice(null)}
+              style={{ border: 0, background: "none", cursor: "pointer", padding: 0, display: "flex",
+                alignItems: "center", justifyContent: "center", minWidth: 44, minHeight: 44, margin: "-12px -12px 0 0" }}>
               <Icon name="x" size={14} />
             </button>
           </div>
@@ -824,38 +846,19 @@ export function JobDetailClient({ id }: { id: string }) {
 /** An issued job is locked: say so, and offer the next version to whoever
  * may start one (admins, once; then a link to it). */
 function LockedBanner({ job, jobId }: { job: JobDetail; jobId: string }) {
-  const router = useRouter();
-  const qc = useQueryClient();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function revise() {
-    setBusy(true);
-    setError(null);
-    try {
-      const revision = await apiFetch<{ id: number }>(`/api/jobs/${jobId}/revise/`, { method: "POST" });
-      await qc.invalidateQueries({ queryKey: ["jobs"] });
-      router.push(`/jobs/${revision.id}`);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Couldn't reach the server. Try again.");
-      setBusy(false);
-    }
-  }
   return (
     <div className="lockbar">
       <span className="lockbar-icon"><Icon name="lock" size={16} /></span>
       <div style={{ flex: 1, minWidth: 0 }}>
         <b>This job has been issued and is locked.</b>
         <div>Any change needs a new revision of the job.</div>
-        {error && <div style={{ color: "var(--text-error)", marginTop: 4 }}>{error}</div>}
       </div>
       {job.revision ? (
         <Link href={`/jobs/${job.revision.id}`} className="lockbar-btn">
           Open v{job.revision.version}
         </Link>
       ) : job.can_revise ? (
-        <button type="button" className="lockbar-btn" disabled={busy} onClick={() => void revise()}>
-          {busy ? "Creating…" : "Create revision"}
-        </button>
+        <ReviseButton jobId={jobId} version={job.version} issuedAt={job.issued_report?.issued_at} />
       ) : null}
     </div>
   );
@@ -885,7 +888,7 @@ function CallLog({ calls }: { calls: CallAttempt[] }) {
                   {c.by ? ` • ${c.by}` : ""}
                 </span>
               </div>
-              {(c.booked_for || c.remark) && (
+              {(c.booked_for || c.remark || c.call_back_at) && (
                 <div className="calllog-body">
                   {c.booked_for && (
                     <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
@@ -893,6 +896,7 @@ function CallLog({ calls }: { calls: CallAttempt[] }) {
                       <span className="calllog-ok"><Icon name="check" size={14} /> Booked</span>
                     </div>
                   )}
+                  {c.call_back_at && <div>Call back <b>{formatDateTime(c.call_back_at)}</b></div>}
                   {c.remark && <div style={{ color: "var(--text-secondary)", whiteSpace: "pre-wrap" }}>{c.remark}</div>}
                 </div>
               )}
