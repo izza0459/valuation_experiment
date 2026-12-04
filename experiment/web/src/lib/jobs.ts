@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { apiFetch } from "./api";
 
 export type JobListItem = {
@@ -25,6 +25,8 @@ export type JobListItem = {
   inspection_booked_at?: string | null;
   /** Peer reviewer changes still to accept (the valuer's badge). */
   reviewer_changes_to_accept?: number;
+  /** When the job entered its current status (list API). */
+  stage_entered_at?: string | null;
 };
 
 /** A call made to book the inspection (Scheduling stage). */
@@ -34,6 +36,8 @@ export type CallAttempt = {
   status_label: string;
   remark: string;
   booked_for: string | null;
+  /** When to try the contact again (Answered – Not Scheduled, UTC). */
+  call_back_at?: string | null;
   by: string;
   at: string;
 };
@@ -79,11 +83,52 @@ export type TransitionEntry = {
   at: string;
 };
 
+/** The AVM state for the job version (apps/evidence/service.py avm_check). */
+export type AvmCheck = {
+  threshold_pct: string;
+  run_id: number | null;
+  suggested_value: string | null;
+  low_value: string | null;
+  high_value: string | null;
+  ticked: number;
+  stale: boolean;
+  stale_reasons: string[];
+  market_value: string | null;
+  deviation_pct: string | null;
+  over_threshold: boolean;
+};
+
+export type Signatory = {
+  role: string;
+  label: string;
+  name: string;
+  rera_no: string;
+  rics_no: string;
+  licence_expiry: string | null;
+  licence_valid: boolean;
+  signed: boolean;
+  signed_at: string | null;
+};
+
+/** What the reviewer asked to change on a return, with the valuer's reply. */
+export type ReturnComment = {
+  id: number;
+  text: string;
+  by: string;
+  at: string;
+  reply: string;
+  replied_by: string;
+  replied_at: string | null;
+  resolved: boolean;
+  resolved_by: string;
+  resolved_at: string | null;
+};
+
 export type JobDetail = JobListItem & {
   tabs: Record<string, TabState>;
   available_actions: JobAction[];
   /** The signed-off PDF once issued. */
-  issued_report?: { id: number; issued_at: string } | null;
+  issued_report?: { id: number; issued_at: string; filename?: string; job_version?: number } | null;
   /** The newer version made from this issued job, if any. */
   revision?: { id: number; reference: string; version: number } | null;
   /** Issued, no revision yet, and this user is an admin. */
@@ -117,6 +162,10 @@ export type JobDetail = JobListItem & {
   can_decide_suggestions?: boolean;
   /** The conflict-of-interest check: earlier instructions that may conflict. */
   coi?: CoiCheck;
+  avm_check?: AvmCheck;
+  signatories?: Signatory[];
+  return_comments?: ReturnComment[];
+  can_resolve_return_comments?: boolean;
 } & Record<string, unknown>;
 
 export type LeadCheck = { key: string; label: string; ok: boolean };
@@ -161,6 +210,11 @@ export type Delivery = {
   requested_by: string;
   requested_at: string;
   sent_at: string | null;
+  cc?: string[];
+  subject?: string;
+  error?: string;
+  attachment_name?: string;
+  report_version?: { id: number; job_version: number; issued_at: string };
 };
 
 /** DRF PageNumberPagination envelope. */
@@ -172,7 +226,7 @@ export type Paginated<T> = {
 };
 
 export type JobFilters = {
-  view?: "all" | "mine" | "team" | "review" | "lost";
+  view?: "all" | "open" | "mine" | "team" | "review" | "lost";
   status?: string;
   bank?: string;
   valuer?: string;
@@ -180,12 +234,17 @@ export type JobFilters = {
   q?: string;
   /** Comma-separated job ids: the dashboard's stage or section card. */
   ids?: string;
+  stage?: string;
+  ordering?: string;
+  page?: number;
+  page_size?: number;
 };
 
 function toQueryString(filters: JobFilters): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
-    if (value && value !== "all") params.set(key, value);
+    if (value === undefined || value === "" || value === "all") continue;
+    params.set(key, String(value));
   }
   const qs = params.toString();
   return qs ? `?${qs}` : "";
@@ -195,6 +254,20 @@ export function useJobs(filters: JobFilters = {}) {
   return useQuery({
     queryKey: ["jobs", filters],
     queryFn: () => apiFetch<Paginated<JobListItem>>(`/api/jobs/${toQueryString(filters)}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export type JobCounts = { views: Record<string, number> };
+
+/** Per-view counts under the current filters (not the view or paging). */
+export function useJobCounts(filters: JobFilters = {}) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { view, page, page_size, ordering, ...rest } = filters;
+  return useQuery({
+    queryKey: ["job-counts", rest],
+    queryFn: () => apiFetch<JobCounts>(`/api/jobs/counts/${toQueryString(rest)}`),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -240,6 +313,7 @@ export function useJob(id: string) {
 export function buildTabValues(job: JobDetail): Record<string, unknown> {
   const values: Record<string, unknown> = {
     bank: { name: job.bank_name, rules: job.bank_rules ?? {} },
+    avm: job.avm_check ?? {},
   };
   for (const [key, tab] of Object.entries(job.tabs ?? {})) values[key] = tab.values;
   return values;

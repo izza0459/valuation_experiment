@@ -53,7 +53,9 @@ export type FieldDef = {
   report_optional?: boolean;
   /** In the include-in-report step: always printed, worked out from other
    * fields, or the valuer's choice. */
-  report?: "always" | "derived" | "optional";
+  report?: "always" | "derived" | "optional" | "internal";
+  /** Headed section on the tab (key from the tab's `groups`). */
+  group?: string;
 };
 
 export type TabDef = {
@@ -62,10 +64,12 @@ export type TabDef = {
   /** The workspace groups tabs under stages (field_config.STAGES). */
   stage: StageKey;
   order: number;
+  /** Headed sections the tab's fields are split into, in order. */
+  groups?: { key: string; label: string }[];
   fields: FieldDef[];
 };
 
-export type StageKey = "setup" | "inspection" | "valuation" | "review";
+export type StageKey = "setup" | "scheduling" | "inspection" | "valuation" | "review";
 
 /** Mirrors field_config.STAGES: the stages the tabs are grouped under. */
 export const STAGES: { key: StageKey; label: string }[] = [

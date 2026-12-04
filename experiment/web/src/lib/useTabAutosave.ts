@@ -45,6 +45,8 @@ const NEEDS_JOB_REFRESH = new Set([
   "peer_reviewer",
   "counter_signatory",
   "registered_valuer",
+  // The AVM check (avm_check) follows the Market Value.
+  "market_value",
   // These tick report text on other sections (backend apps/jobs/suggest.py).
   "inspection_type",
   "interest_valued",
