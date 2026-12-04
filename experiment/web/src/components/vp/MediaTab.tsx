@@ -10,7 +10,7 @@
  * someone else changed it first theirs stays and the screen shows it.
  */
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, Dialog, Icon, Input, Select } from "@/design-system";
 import { apiUrl } from "@/lib/api";
 import {
@@ -36,7 +36,7 @@ const ACCEPT: Record<MediaKind, string> = {
 };
 
 const COPY = {
-  photos: { noun: "photograph", empty: "No photographs yet.", drop: "Drop photographs here", pick: "Choose photographs" },
+  photos: { noun: "photograph", empty: "No photographs yet.", drop: "Drop photographs here", pick: "Take or choose photographs" },
   documents: { noun: "document", empty: "No documents yet.", drop: "Drop documents here", pick: "Choose documents" },
 };
 
@@ -50,6 +50,19 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
   const copy = COPY[kind];
 
   const input = useRef<HTMLInputElement>(null);
+  const libraryInput = useRef<HTMLInputElement>(null);
+  // A phone or tablet: the main button opens the camera and "drop files here" is hidden.
+  const coarse = useSyncExternalStore(
+    (notify) => {
+      const mq = window.matchMedia("(pointer: coarse)");
+      mq.addEventListener("change", notify);
+      return () => mq.removeEventListener("change", notify);
+    },
+    () => window.matchMedia("(pointer: coarse)").matches,
+    () => false,
+  );
+  // Files waiting on the Makani/DEWA batch confirmation.
+  const [pendingFiles, setPendingFiles] = useState<File[] | null>(null);
   const [uploading, setUploading] = useState(false);
   // The photo being dragged, and the one it is over.
   const [dragId, setDragId] = useState<number | null>(null);
@@ -95,14 +108,15 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
     }
   };
 
-  async function handleFiles(list: FileList | File[] | null) {
+  async function handleFiles(list: FileList | File[] | null, slotOverride?: string) {
     const files = Array.from(list ?? []);
     if (files.length === 0 || uploading || !canEdit) return;
     setUploading(true);
     setNotice(null);
     setRejected([]);
-    const res = await actions.upload(files, kind === "photos" ? { slot } : { doc_type: docType });
+    const res = await actions.upload(files, kind === "photos" ? { slot: slotOverride ?? slot } : { doc_type: docType });
     setUploading(false);
+    if (kind === "photos") setSlot("general");
     setRejected(res.rejected);
     if (res.created.length > 0) {
       const n = res.created.length;
@@ -119,6 +133,17 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
       setNotice({ tone: "red", text: res.error });
     }
     if (input.current) input.current.value = "";
+    if (libraryInput.current) libraryInput.current.value = "";
+  }
+
+  /** Asks first when a whole batch would be marked as the one Makani or DEWA photo. */
+  function chooseFiles(list: FileList | File[] | null) {
+    const files = Array.from(list ?? []);
+    if (kind === "photos" && (slot === "makani" || slot === "dewa") && files.length > 1) {
+      setPendingFiles(files);
+      return;
+    }
+    void handleFiles(files);
   }
 
   async function move(item: MediaItem, delta: -1 | 1) {
@@ -156,7 +181,11 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
     count: items.length,
     canEdit,
     onMove: (delta: -1 | 1) => void move(item, delta),
-    onChange: async (changes: Record<string, unknown>) => outcome(await actions.change(item, changes)),
+    onChange: async (changes: Record<string, unknown>) => {
+      const res = await actions.change(item, changes);
+      outcome(res);
+      return res.ok;
+    },
     onRemove: () => setRemoving(item),
   });
 
@@ -218,7 +247,7 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
           onDrop={(e) => {
             e.preventDefault();
             setDragging(false);
-            void handleFiles(e.dataTransfer.files);
+            chooseFiles(e.dataTransfer.files);
           }}
           style={{
             border: "1.5px dashed " + (dragging ? "var(--border-focus)" : "var(--border-default)"),
@@ -230,7 +259,7 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
           }}
         >
           <Icon name="upload" size={24} color="var(--text-muted)" />
-          <div style={{ fontSize: 15, margin: "6px 0 2px" }}>{uploading ? "Uploading…" : copy.drop}</div>
+          <div style={{ fontSize: 15, margin: "6px 0 2px" }}>{uploading ? "Uploading…" : coarse ? `Add ${copy.noun}s` : copy.drop}</div>
           <div style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 12 }}>
             {data.limits.accepts} · up to {data.limits.max_file_mb} MB each · {data.limits.files_per_upload} at a time ·{" "}
             {items.length} of {data.limits.max_items} added
@@ -238,28 +267,46 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
           <div className="row" style={{ justifyContent: "center", gap: 10, flexWrap: "wrap" }}>
             <div style={{ width: 220, textAlign: "left" }}>
               {kind === "photos" ? (
-                <Select value={slot} options={SLOTS} onChange={(e) => setSlot(e.target.value)} aria-label="Photograph type" />
+                <Select value={slot} options={SLOTS} onChange={(e) => setSlot(e.target.value)} aria-label="Photograph type" style={{ minHeight: 44 }} />
               ) : (
                 <Select
                   value={docType}
                   options={docTypes}
                   onChange={(e) => setDocType(e.target.value)}
                   aria-label="Document type"
+                  style={{ minHeight: 44 }}
                 />
               )}
             </div>
-            <Button size="sm" disabled={uploading} onClick={() => input.current?.click()}>
+            <Button disabled={uploading} onClick={() => input.current?.click()} style={{ minHeight: 44 }}>
               {copy.pick}
             </Button>
+            {kind === "photos" && coarse && (
+              <Button variant="outline" disabled={uploading} onClick={() => libraryInput.current?.click()} style={{ minHeight: 44 }}>
+                Choose from library
+              </Button>
+            )}
           </div>
+          {!coarse && <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 10 }}>or drop files here</div>}
           <input
             ref={input}
             type="file"
             multiple
             hidden
             accept={ACCEPT[kind]}
-            onChange={(e) => void handleFiles(e.target.files)}
+            {...(kind === "photos" && coarse ? { capture: "environment" as const } : {})}
+            onChange={(e) => chooseFiles(e.target.files)}
           />
+          {kind === "photos" && (
+            <input
+              ref={libraryInput}
+              type="file"
+              multiple
+              hidden
+              accept={ACCEPT[kind]}
+              onChange={(e) => chooseFiles(e.target.files)}
+            />
+          )}
         </div>
       )}
 
@@ -319,6 +366,40 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
       )}
 
       <Dialog
+        open={pendingFiles !== null}
+        title={`Mark all ${pendingFiles?.length ?? 0} as ${SLOTS.find((x) => x.value === slot)?.label ?? slot}?`}
+        subtitle="Usually only one photo shows the plate."
+        onClose={() => {
+          setPendingFiles(null);
+          if (input.current) input.current.value = "";
+          if (libraryInput.current) libraryInput.current.value = "";
+        }}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                const f = pendingFiles;
+                setPendingFiles(null);
+                if (f) void handleFiles(f, "general");
+              }}
+            >
+              Upload as General
+            </Button>
+            <Button
+              onClick={() => {
+                const f = pendingFiles;
+                setPendingFiles(null);
+                if (f) void handleFiles(f);
+              }}
+            >
+              Mark all {pendingFiles?.length ?? 0}
+            </Button>
+          </>
+        }
+      />
+
+      <Dialog
         open={removing !== null}
         title={`Remove this ${copy.noun}?`}
         subtitle="It will no longer appear on the job or in the report. The change is recorded in the job's history."
@@ -351,28 +432,87 @@ type RowProps = {
   count: number;
   canEdit: boolean;
   onMove: (delta: -1 | 1) => void;
-  onChange: (changes: Record<string, unknown>) => Promise<void>;
+  onChange: (changes: Record<string, unknown>) => Promise<boolean>;
   onRemove: () => void;
 };
 
-/** A caption box that saves when the user leaves it, and follows the server
- * when the saved version changes underneath it. */
-function useDraft(item: MediaItem) {
-  const [draft, setDraft] = useState(item.caption);
+type CaptionState = "idle" | "saving" | "saved" | "failed";
+
+/** A caption box that saves 800ms after typing stops and when the user leaves
+ * it, and follows the server when the saved version changes underneath it. */
+function useCaption(item: MediaItem, onChange: (changes: Record<string, unknown>) => Promise<boolean>) {
+  const [draft, setDraftState] = useState(item.caption);
   const [seen, setSeen] = useState(item.edit_version);
+  const [status, setStatus] = useState<CaptionState>("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latest = useRef(item.caption);
+  const saved = useRef(item.caption);
+
+  const clear = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+
   if (seen !== item.edit_version) {
     setSeen(item.edit_version);
-    setDraft(item.caption);
+    setDraftState(item.caption);
   }
-  return [draft, setDraft] as const;
+  // A server version change, or leaving the page, drops any pending save.
+  useEffect(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    latest.current = item.caption;
+    saved.current = item.caption;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [item.edit_version]);
+  useEffect(() => clear, []);
+
+  const save = async () => {
+    clear();
+    const text = latest.current;
+    if (text.trim() === saved.current) return;
+    setStatus("saving");
+    const ok = await onChange({ caption: text });
+    if (ok) saved.current = text.trim();
+    setStatus(ok ? "saved" : "failed");
+  };
+  const setDraft = (text: string) => {
+    setDraftState(text);
+    latest.current = text;
+    setStatus("idle");
+    clear();
+    timer.current = setTimeout(() => void save(), 800);
+  };
+  return { draft, setDraft, save, status };
+}
+
+function CaptionStatus({ status, retry }: { status: CaptionState; retry: () => void }) {
+  return (
+    <div aria-live="polite" style={{ fontSize: 12, color: status === "failed" ? "var(--text-error)" : "var(--text-muted)", minHeight: 16 }}>
+      {status === "saving" && "Saving…"}
+      {status === "saved" && "Saved"}
+      {status === "failed" && (
+        <>
+          Couldn&apos;t save{" "}
+          <button
+            type="button"
+            onClick={retry}
+            style={{ border: 0, background: "none", padding: 0, color: "var(--text-accent)", cursor: "pointer", font: "inherit", textDecoration: "underline" }}
+          >
+            Retry
+          </button>
+        </>
+      )}
+    </div>
+  );
 }
 
 const iconButton = {
   border: "1px solid var(--border-default)",
   background: "#fff",
   borderRadius: 6,
-  width: 32,
-  height: 32,
+  width: 44,
+  height: 44,
   display: "grid",
   placeItems: "center",
   cursor: "pointer",
@@ -380,10 +520,7 @@ const iconButton = {
 } as const;
 
 function PhotoCard({ item, index, canEdit, onChange, onRemove, summaryNumber }: RowProps & { summaryNumber: number | null }) {
-  const [caption, setCaption] = useDraft(item);
-  const saveCaption = () => {
-    if (caption.trim() !== item.caption) void onChange({ caption });
-  };
+  const { draft: caption, setDraft: setCaption, save: saveCaption, status } = useCaption(item, onChange);
   const slotLabel = SLOTS.find((s) => s.value === item.slot)?.label;
 
   return (
@@ -407,17 +544,18 @@ function PhotoCard({ item, index, canEdit, onChange, onRemove, summaryNumber }: 
           maxLength={255}
           disabled={!canEdit}
           onChange={(e) => setCaption(e.target.value)}
-          onBlur={saveCaption}
+          onBlur={() => void saveCaption()}
           onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
-          style={{ height: 36, fontSize: 14 }}
+          style={{ height: 44, fontSize: 14 }}
         />
+        <CaptionStatus status={status} retry={() => void saveCaption()} />
         {canEdit && (
           <Select
             value={item.slot ?? "general"}
             options={SLOTS}
             onChange={(e) => void onChange({ slot: e.target.value })}
             aria-label="Photograph type"
-            style={{ fontSize: 14 }}
+            style={{ fontSize: 14, minHeight: 44 }}
           />
         )}
         <label className="row" style={{ gap: 8, fontSize: 13, color: "var(--text-secondary)" }}>
@@ -429,15 +567,13 @@ function PhotoCard({ item, index, canEdit, onChange, onRemove, summaryNumber }: 
           />
           Include in report
         </label>
-        <div className="row" style={{ justifyContent: "flex-end" }}>
-          {canEdit && (
-            <div className="row" style={{ gap: 6 }}>
-              <button type="button" aria-label="Remove" title="Remove" onClick={onRemove} style={iconButton}>
-                <Icon name="trash-2" size={16} color="var(--text-error)" />
-              </button>
-            </div>
-          )}
-        </div>
+        {canEdit && (
+          <div style={{ borderTop: "1px solid var(--border-default)", paddingTop: 8 }}>
+            <Button variant="outline" size="sm" icon={<Icon name="trash-2" size={16} />} onClick={onRemove} style={{ minHeight: 44, color: "var(--text-error)" }}>
+              Remove
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -468,10 +604,7 @@ function DocumentRow({
   docTypes,
   typeLabel,
 }: RowProps & { docTypes: { value: string; label: string }[]; typeLabel: string }) {
-  const [caption, setCaption] = useDraft(item);
-  const saveCaption = () => {
-    if (caption.trim() !== item.caption) void onChange({ caption });
-  };
+  const { draft: caption, setDraft: setCaption, save: saveCaption, status } = useCaption(item, onChange);
 
   return (
     <div className="card row" style={{ gap: 16, padding: 12, alignItems: "flex-start", opacity: item.include_in_report ? 1 : 0.65 }}>
@@ -507,10 +640,11 @@ function DocumentRow({
           maxLength={255}
           disabled={!canEdit}
           onChange={(e) => setCaption(e.target.value)}
-          onBlur={saveCaption}
+          onBlur={() => void saveCaption()}
           onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
-          style={{ height: 36, fontSize: 14 }}
+          style={{ height: 44, fontSize: 14 }}
         />
+        <CaptionStatus status={status} retry={() => void saveCaption()} />
         <div className="row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           <label className="row" style={{ gap: 8, fontSize: 13, color: "var(--text-secondary)" }}>
             <input
