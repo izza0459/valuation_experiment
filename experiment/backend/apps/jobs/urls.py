@@ -9,6 +9,7 @@ from .views import (
     JobAdvanceView,
     JobAssignView,
     JobCallView,
+    JobCountsView,
     JobFunnelView,
     JobKpiView,
     JobLostView,
@@ -34,6 +35,7 @@ urlpatterns = [
     # Before the router so it isn't captured as /jobs/<pk>/.
     path("dashboard/", DashboardView.as_view(), name="dashboard"),
     path("jobs/kpis/", JobKpiView.as_view(), name="job-kpis"),
+    path("jobs/counts/", JobCountsView.as_view(), name="job-counts"),
     path("jobs/funnel/", JobFunnelView.as_view(), name="job-funnel"),
     path("jobs/<int:pk>/activity/", JobActivityView.as_view(), name="job-activity"),
     path("jobs/<int:pk>/lost/", JobLostView.as_view(), name="job-lost"),

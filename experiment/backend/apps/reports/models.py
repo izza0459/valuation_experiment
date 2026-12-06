@@ -64,6 +64,7 @@ class ReportDelivery(models.Model):
     report_version = models.ForeignKey(ReportVersion, on_delete=models.PROTECT, related_name="deliveries")
     recipient_name = models.CharField(max_length=255, blank=True)
     recipient_email = models.EmailField()
+    cc = models.JSONField(default=list, blank=True, help_text="Other recipients, copied.")
     message = models.TextField(blank=True)
     # The email as sent: from the bank's email template, as the sender left it.
     subject = models.CharField(max_length=255, blank=True)
