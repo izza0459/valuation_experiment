@@ -14,13 +14,15 @@
  * server computes from the rules it enforces.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Icon, Input, Select, Textarea } from "@/design-system";
 import { ApiError, apiFetch, apiUrl } from "@/lib/api";
 import type { JobDetail } from "@/lib/jobs";
 import { formatDateTime } from "./format";
+import { ReadyToSign } from "./ReadyToSign";
+import { ReturnComments } from "./ReturnComments";
 import { TransitionBar } from "./TransitionBar";
 import { Banner, Tip } from "./ui";
 
@@ -34,30 +36,83 @@ const who = (p?: Person) => (p ? `${p.name}${p.email && p.email !== p.name ? ` (
 
 function Heading({ title, sub }: { title: string; sub?: React.ReactNode }) {
   return (
-    <div className="row" style={{ gap: 8 }}>
+    <div style={{ display: "grid", gap: 4 }}>
       <div style={{ fontSize: 18 }}>{title}</div>
-      <Tip text={sub} />
+      {sub && <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>{sub}</div>}
     </div>
   );
 }
 
+/** How long the preview may take before we say it didn't load. */
+const PREVIEW_TIMEOUT_MS = 20000;
+
 function ReportFrame({ jobId }: { jobId: string }) {
   const src = apiUrl(`/api/jobs/${jobId}/report/preview/`);
+  // Bumping the key remounts the iframe, which loads it again.
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
+
+  useEffect(() => {
+    if (loaded) return;
+    const timer = window.setTimeout(() => setTimedOut(true), PREVIEW_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [attempt, loaded]);
+
+  function retry() {
+    setLoaded(false);
+    setTimedOut(false);
+    setAttempt((a) => a + 1);
+  }
+
+  const fullScreen = (
+    // Its own page in the app, with a Back button (a new window has no way back on the phone).
+    <Link href={`/jobs/${jobId}/report`} style={{ textDecoration: "none" }}>
+      <Button size="sm" variant="outline" icon={<Icon name="maximize-2" size={16} />}>
+        Full screen
+      </Button>
+    </Link>
+  );
+  const height = "clamp(480px, 80vh, 1100px)";
+
   return (
     <div>
       <div className="row" style={{ justifyContent: "flex-end", marginBottom: 8 }}>
-        {/* Its own page in the app, with a Back button (a new window has no way back on the phone). */}
-        <Link href={`/jobs/${jobId}/report`} style={{ textDecoration: "none" }}>
-          <Button size="sm" variant="outline" icon={<Icon name="maximize-2" size={16} />}>
-            Full screen
-          </Button>
-        </Link>
+        {fullScreen}
       </div>
-      <iframe
-        title="Report for review"
-        src={src}
-        style={{ width: "100%", height: 640, border: "1px solid var(--border-subtle)", borderRadius: 8, background: "#fff" }}
-      />
+      {timedOut && !loaded && (
+        <Banner
+          tone="red"
+          icon="circle-alert"
+          right={
+            <div className="row" style={{ gap: 8 }}>
+              <Button size="sm" onClick={retry}>
+                Retry
+              </Button>
+              {fullScreen}
+            </div>
+          }
+        >
+          The report preview didn&apos;t load.
+        </Banner>
+      )}
+      <div style={{ position: "relative", height }}>
+        {!loaded && <div className="skel" aria-busy="true" style={{ position: "absolute", inset: 0, borderRadius: 8 }} />}
+        <iframe
+          key={attempt}
+          title="Report for review"
+          src={src}
+          onLoad={() => setLoaded(true)}
+          style={{
+            width: "100%",
+            height: "100%",
+            border: "1px solid var(--border-subtle)",
+            borderRadius: 8,
+            background: "#fff",
+            opacity: loaded ? 1 : 0,
+          }}
+        />
+      </div>
     </div>
   );
 }
@@ -115,6 +170,7 @@ export function ReviewPanel({ job, jobId, onSend }: { job: JobDetail; jobId: str
             sub={`Only ${who(reviewer) || "the assigned peer reviewer"} can sign it off or return it. The job can't be edited meanwhile.`}
           />
         )}
+        <ReadyToSign job={job} jobId={jobId} />
         <TransitionBar job={job} jobId={jobId} />
         {canSignOff && <ReportFrame jobId={jobId} />}
       </div>
@@ -132,6 +188,9 @@ export function ReviewPanel({ job, jobId, onSend }: { job: JobDetail; jobId: str
             : "Assign a peer reviewer on the Check List first."
         }
       />
+      {(job.return_comments ?? []).length > 0 && (
+        <ReturnComments job={job} jobId={jobId} title="The reviewer's comments" />
+      )}
       <TransitionBar job={job} jobId={jobId} />
     </div>
   );
