@@ -1,36 +1,67 @@
 "use client";
 
 /**
- * Jobs dashboard — design brief S1.
- *
- * Ported from the prototype's `jobs-dashboard-and-new-instruction.jsx`,
- * with its sample JOBS/BANKS arrays and demo state/empty/loading switcher
- * replaced by the real API (filters are applied server-side).
+ * Jobs list — design brief S1, reworked to the jobs redesign sample:
+ * a "what needs me now" band, counts on every tab, one filter row with
+ * one "Clear filters", sortable headers, row-click preview and real paging.
+ * Filtering, sorting and paging are all server-side (/api/jobs/).
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
-import { Avatar, Button, Icon, Table } from "@/design-system";
+import { Avatar, Button, Icon } from "@/design-system";
 import { LeadPreview } from "@/components/vp/LeadPreview";
 import { Shell, StatusChip } from "@/components/vp/ui";
 import { PipelineFunnel, type CardFilter } from "@/components/vp/PipelineFunnel";
 import { formatDateTime } from "@/components/vp/format";
 import { useMe } from "@/lib/auth";
 import { useOptions } from "@/lib/options";
-import { useJobs, type JobFilters, type JobListItem } from "@/lib/jobs";
+import { useJobCounts, useJobs, type JobFilters, type JobListItem } from "@/lib/jobs";
 
-const VIEWS = [
+const PAGE_SIZE = 25;
+
+type ViewKey = NonNullable<JobFilters["view"]>;
+
+const VIEWS: { key: ViewKey; label: string; managers?: boolean; help?: string }[] = [
   { key: "all", label: "All" },
   { key: "mine", label: "My jobs" },
   // Managers: their own and everyone below them.
   { key: "team", label: "My team", managers: true },
   // "Awaiting review", as in the design: short enough for a phone.
-  { key: "review", label: "Awaiting review" },
-  { key: "lost", label: "Lost" },
-] as const;
+  { key: "review", label: "Awaiting review", help: "Jobs waiting for your sign-off" },
+  { key: "lost", label: "Lost", help: "Leads that won't go ahead" },
+];
+
+/** The list API's `stage` values (tabs.STAGE_FOR_STATUS). */
+const STAGES = [
+  { key: "setup", label: "Setup" },
+  { key: "scheduling", label: "Scheduling" },
+  { key: "inspection", label: "Inspection" },
+  { key: "valuation", label: "Valuation" },
+  { key: "review", label: "Review" },
+  { key: "issued", label: "Issued" },
+];
+
+/** Sortable columns and their `ordering` key. */
+type SortKey = "ref" | "stage" | "age" | "in_stage";
+
+/** "3 d 4 h" since `from`; plain neutral text. */
+function since(from: string | null | undefined, now: number): string {
+  if (!from) return "—";
+  const ms = now - new Date(from).getTime();
+  if (!Number.isFinite(ms)) return "—";
+  const hours = Math.max(0, Math.floor(ms / 3_600_000));
+  const d = Math.floor(hours / 24);
+  const h = hours % 24;
+  if (d > 0) return `${d} d ${h} h`;
+  return h > 0 ? `${h} h` : "< 1 h";
+}
+
+const ageOf = (j: JobListItem, now: number) => since(j.date_time_request_received || j.created_at, now);
+const inStageOf = (j: JobListItem, now: number) => since(j.stage_entered_at, now);
 
 export default function JobsPage() {
-  const [filters, setFilters] = useState<JobFilters>({ view: "all" });
+  const [filters, setFilters] = useState<JobFilters>({ view: "all", page: 1 });
   // A pipeline card the admin clicked: the table shows that card's jobs.
   const [card, setCard] = useState<CardFilter>(null);
   // A count clicked on the Dashboard opens here as ?ids=…&label=….
@@ -43,70 +74,152 @@ export default function JobsPage() {
       setCard({ label: params.get("label") || "Selected", ids: ids.split(",").map(Number).filter(Boolean) });
     }
   }, []);
-  const { data: page, isLoading, isError, error } = useJobs(
-    card ? { ...filters, view: "all", ids: card.ids.length ? card.ids.join(",") : "0" } : filters,
+  const query: JobFilters = { ...filters, page_size: PAGE_SIZE };
+  const { data: page, isLoading, isError, refetch } = useJobs(
+    card ? { ...query, view: "all", ids: card.ids.length ? card.ids.join(",") : "0" } : query,
   );
-  // The true total, whatever the table is filtered to (QA: counts must be accurate).
-  const { data: everything } = useJobs({ view: "all" });
+  // Per-view counts under the same filters (tabs and band).
+  const { data: counts } = useJobCounts(filters);
   // The lead shown in the preview panel, if any.
   const [preview, setPreview] = useState<number | null>(null);
   const { data: me } = useMe();
   const { data: options } = useOptions();
-  const categoryLabel = (v?: string) => options?.property_category?.find((o) => o.value === v)?.label ?? v;
   const canCreate = me?.authenticated ? Boolean(me.user.can_create_jobs ?? me.user.is_admin) : false;
+  // "Age" and "In stage" are measured from when the page loaded.
+  const [now] = useState(() => Date.now());
 
   const rows = page?.results ?? [];
   const isManager = me?.authenticated ? Boolean(me.user.is_manager) : false;
-  const views = VIEWS.filter((v) => !("managers" in v) || isManager);
-  const set = (patch: Partial<JobFilters>) => setFilters((f) => ({ ...f, ...patch }));
-  // Stage is filtered from the Pipeline; the table keeps the search box only.
-  const hasFilters = Boolean(filters.q);
+  const views = VIEWS.filter((v) => !v.managers || isManager);
+  const view = filters.view ?? "all";
+  const pageNo = filters.page ?? 1;
+  const viewCount = (k: string) => counts?.views?.[k];
+  // Any filter, view, sort change goes back to page 1.
+  const set = (patch: Partial<JobFilters>) => setFilters((f) => ({ ...f, page: 1, ...patch }));
+  const pickView = (k: ViewKey) => {
+    setCard(null);
+    set({ view: k });
+  };
+  const clearFilters = () => {
+    setCard(null);
+    setFilters((f) => ({ view: "all", page: 1, ordering: f.ordering }));
+  };
+  const hasFilters = Boolean(view !== "all" || filters.stage || filters.bank || filters.valuer || filters.q || card);
+
+  const banks = options?.bank ?? [];
+  const allUsers = options?.users ?? [];
+  const valuers = allUsers.some((u) => u.roles?.includes("valuer")) ? allUsers.filter((u) => u.roles?.includes("valuer")) : allUsers;
+  const labelOf = (list: { value: string | number; label: string }[], v?: string) =>
+    list.find((o) => String(o.value) === v)?.label ?? v;
+
+  // Sort: asc, desc, then back to the server's default order.
+  const sortKey = filters.ordering?.replace(/^-/, "") as SortKey | undefined;
+  const sortDir = !filters.ordering ? null : filters.ordering.startsWith("-") ? "desc" : "asc";
+  const cycleSort = (k: SortKey) => {
+    if (sortKey !== k) set({ ordering: k });
+    else if (sortDir === "asc") set({ ordering: `-${k}` });
+    else set({ ordering: undefined });
+  };
+  const ariaSort = (k: SortKey) => (sortKey !== k ? "none" : sortDir === "asc" ? "ascending" : "descending");
+  const sortHead = (k: SortKey, label: string) => (
+    <th aria-sort={ariaSort(k)}>
+      <button type="button" className="jl-sort" onClick={() => cycleSort(k)} title={`Sort by ${label.toLowerCase()}`}>
+        {label}
+        <span aria-hidden="true">{sortKey !== k ? "↕" : sortDir === "asc" ? "▲" : "▼"}</span>
+      </button>
+    </th>
+  );
+
+  // Tabs: roving tabIndex; Left/Right/Home/End move and select.
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const onTabKey = (e: KeyboardEvent, i: number) => {
+    let to = -1;
+    if (e.key === "ArrowRight") to = (i + 1) % views.length;
+    else if (e.key === "ArrowLeft") to = (i - 1 + views.length) % views.length;
+    else if (e.key === "Home") to = 0;
+    else if (e.key === "End") to = views.length - 1;
+    if (to < 0) return;
+    e.preventDefault();
+    pickView(views[to].key);
+    tabRefs.current[to]?.focus();
+  };
+  const activeView = views.find((v) => v.key === view);
+
+  // Paging.
+  const count = page?.count ?? 0;
+  const start = count ? (pageNo - 1) * PAGE_SIZE + 1 : 0;
+  const end = count ? start + rows.length - 1 : 0;
+
+  // Preview: previous / next stays within the current page.
   const step = (by: -1 | 1) => {
     const at = rows.findIndex((r) => r.id === preview);
     const next = rows[at + by];
     if (next) setPreview(next.id);
   };
+  const onRowKey = (e: KeyboardEvent, id: number) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      setPreview(id);
+    }
+  };
+
+  const reviewCount = viewCount("review") ?? 0;
+  const subStatus = (j: JobListItem) =>
+    j.inspection_booked_at && j.progress?.stage === "inspection"
+      ? `Booked ${formatDateTime(j.inspection_booked_at)}`
+      : j.progress?.sub_status ?? "";
+
+  // Every active filter, each removable.
+  const chips: { key: string; label: string; clear: () => void }[] = [];
+  if (view !== "all") chips.push({ key: "view", label: activeView?.label ?? view, clear: () => set({ view: "all" }) });
+  if (card) chips.push({ key: "card", label: `${card.label}: ${card.ids.length}`, clear: () => setCard(null) });
+  if (filters.stage)
+    chips.push({ key: "stage", label: `Stage: ${STAGES.find((s) => s.key === filters.stage)?.label}`, clear: () => set({ stage: undefined }) });
+  if (filters.bank) chips.push({ key: "bank", label: `Bank: ${labelOf(banks, filters.bank)}`, clear: () => set({ bank: undefined }) });
+  if (filters.valuer)
+    chips.push({ key: "valuer", label: `Valuer: ${labelOf(allUsers, filters.valuer)}`, clear: () => set({ valuer: undefined }) });
+  if (filters.q) chips.push({ key: "q", label: `Search: “${filters.q}”`, clear: () => set({ q: undefined }) });
 
   return (
     <Shell>
+      {/* What needs me now. */}
+      <div className="jobs-band" role="group" aria-label="Quick views">
+        {(reviewCount > 0 || view === "review") && (
+          <button type="button" className="card jb-tile review" aria-pressed={view === "review" && !card}
+            onClick={() => pickView("review")}>
+            <span className="n num">{reviewCount}</span>
+            <span className="l">Waiting for my review</span>
+          </button>
+        )}
+        <button type="button" className="card jb-tile" aria-pressed={view === "open" && !card} onClick={() => pickView("open")}>
+          <span className="n num">{viewCount("open") ?? "—"}</span>
+          <span className="l">Open jobs</span>
+        </button>
+      </div>
+
       {/* Admins: the pipeline by stage (CRM feedback DB-01..03). */}
       {me?.authenticated && me.user.is_admin && <PipelineFunnel selected={card} onFilter={setCard} />}
 
-      {/* One row: the views, the search, and the new-instruction button. */}
-      <div className="card jobs-toolbar">
-        <div className="jt-views" role="tablist">
-          {views.map((v) => (
-            <button key={v.key} type="button" role="tab" aria-selected={filters.view === v.key}
-              className={"jt-view" + (filters.view === v.key ? " on" : "")} onClick={() => set({ view: v.key })}>
-              {v.label}
-              {v.key === "all" && everything ? ` ${everything.count}` : ""}
-            </button>
-          ))}
-        </div>
-        <div className="jt-right">
-          <div className="jt-search">
-            <Icon name="search" size={16} color="var(--gray-500)" />
-            <input
-              placeholder="Search Bayut ref, bank ref, building…"
-              value={filters.q ?? ""}
-              onChange={(e) => set({ q: e.target.value })}
-              aria-label="Search jobs"
-            />
+      <div className="card jobs-list" style={{ padding: 0 }}>
+        {/* The views and the new-instruction button. */}
+        <div className="jobs-toolbar">
+          <div className="jt-views" role="tablist" aria-label="Job views">
+            {views.map((v, i) => {
+              const on = view === v.key && !card;
+              const n = viewCount(v.key);
+              return (
+                <button key={v.key} type="button" role="tab" aria-selected={on} tabIndex={on || (card && i === 0) ? 0 : -1}
+                  ref={(el) => {
+                    tabRefs.current[i] = el;
+                  }}
+                  className={"jt-view" + (on ? " on" : "")} onClick={() => pickView(v.key)} onKeyDown={(e) => onTabKey(e, i)}>
+                  {v.label}
+                  {n !== undefined && <span className={"jt-count" + (v.key === "review" && n ? " hot" : "")}>{n}</span>}
+                </button>
+              );
+            })}
           </div>
-          {/* The Pipeline stage or section the table is showing. */}
-          {card && (
-            <span className="filter-chip">
-              {card.label}: <b>{card.ids.length}</b>
-              <button type="button" aria-label="Show all jobs" onClick={() => setCard(null)}>
-                <Icon name="x" size={14} />
-              </button>
-            </span>
-          )}
-          {hasFilters && (
-            <button type="button" className="jt-clear" onClick={() => setFilters({ view: filters.view })}>
-              Clear
-            </button>
-          )}
           {/* Ops (and admins) take instructions in; for everyone else the button isn't offered. */}
           {canCreate && (
             <Link href="/jobs/new" className="fab-link">
@@ -117,9 +230,63 @@ export default function JobsPage() {
             </Link>
           )}
         </div>
-      </div>
 
-      <div className="card jobs-list" style={{ padding: 0 }}>
+        {/* Filters, for every role. */}
+        <div className="jt-filters">
+          <div className="jt-stages" role="group" aria-label="Stage">
+            {STAGES.map((s) => (
+              <button key={s.key} type="button" className={"jt-stage" + (filters.stage === s.key ? " on" : "")}
+                aria-pressed={filters.stage === s.key}
+                onClick={() => set({ stage: filters.stage === s.key ? undefined : s.key })}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <select className="jt-select" aria-label="Bank" value={filters.bank ?? ""} onChange={(e) => set({ bank: e.target.value || undefined })}>
+            <option value="">All banks</option>
+            {banks.map((b) => (
+              <option key={b.value} value={String(b.value)}>{b.label}</option>
+            ))}
+          </select>
+          <select className="jt-select" aria-label="Valuer" value={filters.valuer ?? ""}
+            onChange={(e) => set({ valuer: e.target.value || undefined })}>
+            <option value="">All valuers</option>
+            {valuers.map((u) => (
+              <option key={u.value} value={String(u.value)}>{u.label}</option>
+            ))}
+          </select>
+          <div className="jt-search">
+            <Icon name="search" size={16} color="var(--gray-500)" />
+            <input
+              type="search"
+              placeholder="Search Bayut ref, bank ref, building…"
+              value={filters.q ?? ""}
+              onChange={(e) => set({ q: e.target.value || undefined })}
+              aria-label="Search jobs"
+            />
+          </div>
+        </div>
+
+        {activeView?.help && !card && <div className="jt-help">{activeView.help}</div>}
+
+        {/* One place for every active filter, with one reset. */}
+        {chips.length > 0 && (
+          <div className="jt-chips">
+            <span>Active filters</span>
+            {chips.map((c) => (
+              <span key={c.key} className="filter-chip">
+                {c.label}
+                <button type="button" aria-label={`Remove filter ${c.label}`} onClick={c.clear}>
+                  <Icon name="x" size={14} />
+                </button>
+              </span>
+            ))}
+            <button type="button" className="jt-clear" onClick={clearFilters}>
+              Clear filters
+            </button>
+          </div>
+        )}
+
         {isLoading ? (
           <div style={{ padding: 24 }}>
             {[...Array(6)].map((_, i) => (
@@ -128,131 +295,119 @@ export default function JobsPage() {
           </div>
         ) : isError ? (
           <div style={{ padding: "48px 24px", textAlign: "center" }}>
-            <div style={{ color: "var(--text-error)", fontSize: 15 }}>Could not load jobs.</div>
-            <div style={{ color: "var(--text-muted)", fontSize: 14, marginTop: 6 }}>
-              {(error as Error).message?.includes("403")
-                ? "Sign in first — SSO isn't wired up yet, so use the Django admin login."
-                : (error as Error).message}
-            </div>
+            <div style={{ color: "var(--text-error)", fontSize: 15 }}>Couldn&apos;t load jobs.</div>
+            <button type="button" className="jl-page" style={{ marginTop: 14 }} onClick={() => refetch()}>
+              Retry
+            </button>
           </div>
         ) : rows.length === 0 ? (
-          <EmptyState filtered={hasFilters || filters.view !== "all"} />
+          <EmptyState filtered={hasFilters} onClear={clearFilters} canCreate={canCreate} />
         ) : (
           <>
-          {/* Phones: one card per job. */}
-          <div className="show-app job-cards">
-            {rows.map((j) => (
-              <Link key={j.id} href={`/jobs/${j.id}`} className="job-card">
-                <div className="row" style={{ justifyContent: "space-between", gap: 10 }}>
-                  <b className="num" style={{ fontSize: 15 }}>
-                    {j.bayut_internal_reference_no}
-                    {j.reviewer_changes_to_accept ? (
-                      <span className="changes-badge">{j.reviewer_changes_to_accept} to accept</span>
-                    ) : null}
-                  </b>
-                  <StatusChip s={j.progress?.stage_label ?? j.status_label} />
-                </div>
-                <div className="one-line" style={{ fontSize: 14, color: "var(--text-secondary)" }} title={j.location_line || j.property_label}>
-                  {j.location_line || j.property_label}
-                </div>
-                <div className="row" style={{ justifyContent: "space-between", gap: 10, fontSize: 13, color: "var(--text-muted)" }}>
-                  <span>{j.valuer_name || "Unassigned"}</span>
-                  <span>
-                    {j.inspection_booked_at && j.progress?.stage === "inspection"
-                      ? `Booked ${formatDateTime(j.inspection_booked_at)}`
-                      : j.progress?.sub_status ?? ""}
-                  </span>
-                </div>
-              </Link>
-            ))}
-          </div>
-          <div className="hide-app jobs-table">
-          <Table
-            columns={[
-              {
-                key: "ref",
-                label: "Job ref",
-                render: (j: JobListItem) => (
-                  <Link href={`/jobs/${j.id}`} className="jl-ref num">
-                    {j.bayut_internal_reference_no}
-                    {j.reviewer_changes_to_accept ? (
-                      <span className="changes-badge" title="Peer reviewer changes for the valuer to accept">
-                        {j.reviewer_changes_to_accept} to accept
-                      </span>
-                    ) : null}
-                  </Link>
-                ),
-              },
-              {
-                key: "bankref",
-                label: "Bank ref",
-                render: (j: JobListItem) => <span className="jl-mono num">{j.bank_reference_no || "—"}</span>,
-              },
-              {
-                key: "property",
-                label: "Property",
-                render: (j: JobListItem) => (
-                  <button type="button" className="jl-prop" title={`${j.location_line || j.property_label} · click to preview`}
-                    onClick={() => setPreview(j.id)}>
-                    <span className="one-line">{j.location_line || j.property_label}</span>
-                    <span className="one-line jl-sub">{j.bank_name}</span>
-                  </button>
-                ),
-              },
-              { key: "type", label: "Type", render: (j: JobListItem) => <span className="jl-muted">{categoryLabel(j.property_type) || "—"}</span> },
-              {
-                key: "status",
-                label: "Status",
-                render: (j: JobListItem) =>
-                  j.progress ? (
-                    <div style={{ display: "grid", gap: 2, justifyItems: "start" }}>
-                      <StatusChip s={j.progress.stage_label} />
-                      <span className="jl-sub">
-                        {j.inspection_booked_at && j.progress.stage === "inspection"
-                          ? `Booked ${formatDateTime(j.inspection_booked_at)}`
-                          : j.progress.sub_status}
-                      </span>
-                    </div>
-                  ) : (
-                    <StatusChip s={j.status_label} />
-                  ),
-              },
-              {
-                key: "valuer",
-                label: "Assignee",
-                render: (j: JobListItem) =>
-                  j.valuer_name ? (
-                    <span className="row" style={{ gap: 8 }}>
-                      <Avatar name={j.valuer_name} size={24} />
-                      <span className="one-line" title={j.valuer_name}>{j.valuer_name}</span>
+            {/* Phones: one card per job. */}
+            <div className="show-app job-cards">
+              {rows.map((j) => (
+                <Link key={j.id} href={`/jobs/${j.id}`} className="job-card">
+                  <div className="row" style={{ justifyContent: "space-between", gap: 10 }}>
+                    <b className="num" style={{ fontSize: 15 }}>
+                      {j.bayut_internal_reference_no}
+                      {j.reviewer_changes_to_accept ? (
+                        <span className="changes-badge">{j.reviewer_changes_to_accept} to accept</span>
+                      ) : null}
+                    </b>
+                    <StatusChip s={j.progress?.stage_label ?? j.status_label} />
+                  </div>
+                  <div className="one-line" style={{ fontSize: 14, color: "var(--text-secondary)" }} title={j.location_line || j.property_label}>
+                    {j.location_line || j.property_label}
+                  </div>
+                  <div className="one-line" style={{ fontSize: 13, color: "var(--text-muted)" }}>
+                    {[j.bank_name, j.bank_reference_no].filter(Boolean).join(" · ") || "—"}
+                  </div>
+                  <div className="row" style={{ justifyContent: "space-between", gap: 10, fontSize: 13, color: "var(--text-muted)" }}>
+                    <span>{j.valuer_name || "Unassigned"}</span>
+                    <span>
+                      {ageOf(j, now)} · {inStageOf(j, now)} in stage
                     </span>
-                  ) : (
-                    <span className="jl-muted">Unassigned</span>
-                  ),
-              },
-              {
-                key: "preview",
-                label: "Action",
-                render: (j: JobListItem) => (
-                  <button type="button" className={"icon-btn" + (preview === j.id ? " on" : "")} aria-label="Preview lead"
-                    title="Preview" onClick={() => setPreview(j.id)}>
-                    <Icon name="eye" size={18} />
-                  </button>
-                ),
-              },
-            ]}
-            rows={rows}
-          />
-          </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+
+            <div className="hide-app jobs-table">
+              <table>
+                <thead>
+                  <tr>
+                    {sortHead("ref", "Job ref")}
+                    <th>Property</th>
+                    <th>Bank ref</th>
+                    {sortHead("stage", "Stage")}
+                    {sortHead("age", "Age")}
+                    {sortHead("in_stage", "In stage")}
+                    <th>Valuer</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((j) => (
+                    <tr key={j.id} tabIndex={0} aria-label={`Preview ${j.bayut_internal_reference_no}`}
+                      className={preview === j.id ? "on" : undefined}
+                      onClick={() => setPreview(j.id)} onKeyDown={(e) => onRowKey(e, j.id)}>
+                      <td>
+                        <Link href={`/jobs/${j.id}`} className="jl-ref num" onClick={(e) => e.stopPropagation()}
+                          onKeyDown={(e) => e.stopPropagation()}>
+                          {j.bayut_internal_reference_no}
+                        </Link>
+                        {j.reviewer_changes_to_accept ? (
+                          <span className="changes-badge" title="Peer reviewer changes for the valuer to accept">
+                            {j.reviewer_changes_to_accept} to accept
+                          </span>
+                        ) : null}
+                      </td>
+                      <td title={j.location_line || j.property_label}>
+                        <div className="one-line jl-prop">{j.location_line || j.property_label}</div>
+                        <div className="one-line jl-sub">{j.bank_name}</div>
+                      </td>
+                      <td>
+                        <span className="jl-mono num">{j.bank_reference_no || "—"}</span>
+                      </td>
+                      <td>
+                        <div style={{ display: "grid", gap: 2, justifyItems: "start" }}>
+                          <StatusChip s={j.progress?.stage_label ?? j.status_label} />
+                          {subStatus(j) && <span className="one-line jl-sub">{subStatus(j)}</span>}
+                        </div>
+                      </td>
+                      <td className="jl-muted num">{ageOf(j, now)}</td>
+                      <td className="jl-muted num">{inStageOf(j, now)}</td>
+                      <td>
+                        {j.valuer_name ? (
+                          <span className="row" style={{ gap: 8 }}>
+                            <Avatar name={j.valuer_name} size={24} />
+                            <span className="one-line" title={j.valuer_name}>{j.valuer_name}</span>
+                          </span>
+                        ) : (
+                          <span className="jl-muted">Unassigned</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </>
         )}
 
-        {page && rows.length > 0 && (
+        {page && count > 0 && (
           <div className="jl-foot">
-            <span>
-              Showing <b>{rows.length ? 1 : 0}</b> to <b>{rows.length}</b> of <b>{page.count}</b> valuation jobs
+            <span aria-live="polite">
+              Showing <b>{start}</b>–<b>{end}</b> of <b>{count}</b>
             </span>
-            {/* TODO: page controls once the list grows past one page. */}
+            <div className="jl-pager">
+              <button type="button" className="jl-page" disabled={pageNo <= 1} onClick={() => setFilters((f) => ({ ...f, page: pageNo - 1 }))}>
+                Previous
+              </button>
+              <button type="button" className="jl-page" disabled={!page.next} onClick={() => setFilters((f) => ({ ...f, page: pageNo + 1 }))}>
+                Next
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -261,9 +416,17 @@ export default function JobsPage() {
   );
 }
 
-function EmptyState({ filtered }: { filtered: boolean }) {
+function EmptyState({ filtered, onClear, canCreate }: { filtered: boolean; onClear: () => void; canCreate: boolean }) {
   if (filtered) {
-    return <div style={{ padding: "48px 24px", textAlign: "center", color: "var(--text-muted)" }}>No jobs match these filters.</div>;
+    return (
+      <div style={{ padding: "48px 24px", textAlign: "center", color: "var(--text-muted)" }}>
+        <div style={{ fontSize: 16, color: "var(--text-primary)" }}>No jobs match these filters</div>
+        <div style={{ margin: "6px 0 14px" }}>Try a different search, or clear the filters.</div>
+        <button type="button" className="jl-page" onClick={onClear}>
+          Clear filters
+        </button>
+      </div>
+    );
   }
   return (
     <div style={{ padding: "72px 24px", textAlign: "center" }}>
@@ -274,6 +437,11 @@ function EmptyState({ filtered }: { filtered: boolean }) {
       <div style={{ color: "var(--text-muted)", margin: "6px 0 18px" }}>
         Create a job from a bank instruction email to get started.
       </div>
+      {canCreate && (
+        <Link href="/jobs/new">
+          <Button size="sm" icon={<Icon name="plus" size={16} />}>New valuation instruction</Button>
+        </Link>
+      )}
     </div>
   );
 }
