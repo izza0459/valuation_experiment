@@ -425,12 +425,13 @@ function SendToBank({ job, jobId }: { job: JobDetail; jobId: string }) {
     setError(null);
     setLastPayload(payload);
     try {
-      await apiFetch<Delivery>(`/api/jobs/${jobId}/report/send/`, {
+      const delivery = await apiFetch<Delivery>(`/api/jobs/${jobId}/report/send/`, {
         method: "POST",
         body: JSON.stringify(payload),
       });
       setSentAt(Date.now());
-      setCooling(true);
+      // A send that failed straight away can be retried at once.
+      if (delivery.status !== "failed") setCooling(true);
       await refetch();
       return true;
     } catch (err) {
