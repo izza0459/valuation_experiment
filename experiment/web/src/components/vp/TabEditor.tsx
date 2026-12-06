@@ -14,7 +14,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button, Icon, Input } from "@/design-system";
 import { isFieldVisible, type FieldDef, type TabDef } from "@/lib/fieldConfig";
 import { ApiError, apiFetch } from "@/lib/api";
-import type { Suggestion, TabState } from "@/lib/jobs";
+import type { AvmCheck, Suggestion, TabState } from "@/lib/jobs";
 import { useOptions } from "@/lib/options";
 import { useTabAutosave, type SaveStatus } from "@/lib/useTabAutosave";
 import { ChecklistUploads } from "./ChecklistUploads";
@@ -24,6 +24,7 @@ import { MapPreview } from "./MapPreview";
 import { MediaTab } from "./MediaTab";
 import { SuggestionItem } from "./Suggestions";
 import { Banner, F } from "./ui";
+import { ValuePanel } from "./ValuePanel";
 
 type Props = {
   jobId: string;
@@ -80,7 +81,12 @@ export function TabEditor({ jobId, tab, state, allValues, omit, suggestions, can
   const merged = suggesting ? { ...state.values, ...suggested, ...suggest.draft } : { ...state.values, ...save.draft };
   // Rules can reach across tabs, and a field just edited here can change
   // what is visible here before it has even been saved.
-  const context = { ...allValues, [tab.key]: merged };
+  // On Valuation the AVM check follows the Market Value as it is typed, so the
+  // deviation reason appears or goes before anything is saved. The threshold
+  // is the server's.
+  const liveMv = toNumber(merged.market_value);
+  const avm = tab.key === "valuation" ? liveAvm(allValues.avm as Partial<AvmCheck> | undefined, liveMv) : undefined;
+  const context = { ...allValues, ...(avm ? { avm } : {}), [tab.key]: merged };
   // The COI suggestion and who confirmed it are shown in the COI card instead.
   const visible = tab.fields.filter(
     (f) => isFieldVisible(f, context) && !omit?.includes(f.key) && !COI_IN_CARD.has(f.key),
@@ -181,6 +187,34 @@ export function TabEditor({ jobId, tab, state, allValues, omit, suggestions, can
       const hasError = Boolean(errors[field.key]);
       const visibleHelp = field.key === "coi_check";
       const describedBy = [hasError ? errorId : "", visibleHelp && field.help_text ? `${inputId}-help` : ""].filter(Boolean).join(" ") || undefined;
+      if (tab.key === "valuation" && field.key === "market_value") {
+        return (
+          <div key={field.key} id={`field-${tab.key}-${field.key}`} style={{ gridColumn: "1 / -1", minWidth: 0 }}>
+            <ValuePanel
+              field={field}
+              value={merged[field.key]}
+              onChange={(v) => set(field.key, v)}
+              readOnly={readOnly}
+              invalid={hasError}
+              error={errors[field.key]}
+              computed={state.computed}
+              avm={avm}
+              liveMv={liveMv}
+              id={inputId}
+              errorId={errorId}
+              missing={isMissing}
+            />
+            {!suggesting && open.filter((s) => s.field === field.key).map((s) => (
+              <div key={s.id} style={{ marginTop: 8 }}>
+                <SuggestionItem jobId={jobId} s={s} canDecide={Boolean(canDecide)} compact />
+              </div>
+            ))}
+            {suggesting && field.key in suggested && !(field.key in suggest.draft) && (
+              <div className="sugg-tag"><Icon name="sparkles" size={12} /> Suggested · saved value: {String(state.values[field.key] ?? "(empty)")}</div>
+            )}
+          </div>
+        );
+      }
       return (
         <Fragment key={field.key}>
           {field.key === "coi_check" && (
@@ -367,8 +401,6 @@ export function TabEditor({ jobId, tab, state, allValues, omit, suggestions, can
         <div className="form-grid" style={gridStyle}>{renderFields(visible)}</div>
       )}
 
-      {tab.key === "valuation" && <ValueInWords words={state.computed.market_value_in_words} />}
-
 
       {tab.key === "checklist" && (merged.makani_photo === true || merged.dewa_photo === true) && (
         <ChecklistUploads
@@ -525,16 +557,25 @@ function ComputedValue({ field, value }: { field: FieldDef; value: unknown }) {
   );
 }
 
-/** What is printed beside the figure on the signed report, straight from
- * the server so the screen and the PDF can never disagree. */
-function ValueInWords({ words }: { words: unknown }) {
-  if (typeof words !== "string" || !words) return null;
-  return (
-    <div style={{ marginTop: 18, padding: 14, borderRadius: 8, background: "var(--surface-subtle)" }}>
-      <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 4 }}>MARKET VALUE IN WORDS · as printed on the report</div>
-      <div style={{ fontSize: 16 }}>{words}</div>
-    </div>
-  );
+/** A typed figure as a number: commas stripped; NaN when empty. */
+function toNumber(v: unknown): number {
+  if (v === null || v === undefined || v === "") return NaN;
+  return Number(String(v).replace(/,/g, ""));
+}
+
+/** The server's AVM check with `over_threshold` (and the deviation) worked
+ * out again from the Market Value as typed. */
+function liveAvm(check: Partial<AvmCheck> | undefined, mv: number): Partial<AvmCheck> {
+  const base = check ?? {};
+  const suggested = toNumber(base.suggested_value);
+  const threshold = Number(base.threshold_pct);
+  const finite = Boolean(base.run_id) && Number.isFinite(mv) && Number.isFinite(suggested) && suggested !== 0;
+  const dev = finite ? ((mv - suggested) / suggested) * 100 : NaN;
+  return {
+    ...base,
+    deviation_pct: Number.isFinite(dev) ? dev.toFixed(2) : null,
+    over_threshold: Number.isFinite(dev) && Number.isFinite(threshold) && Math.abs(dev) > threshold,
+  };
 }
 
 function SaveIndicator({ status, dirty, onRetry }: { status: SaveStatus; dirty: boolean; onRetry: () => void }) {
