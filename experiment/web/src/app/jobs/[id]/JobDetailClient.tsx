@@ -753,7 +753,7 @@ export function JobDetailClient({ id }: { id: string }) {
             {current.key === "review" ? (
               <ReviewPanel job={job} jobId={id} onSend={() => go("send")} />
             ) : current.key === "send" ? (
-              <SendPanel job={job} jobId={id} />
+              <SendPanel job={job} jobId={id} onReview={() => go("review")} />
             ) : (
               <section id={`section-${current.key}`}>{sectionBody(current)}</section>
             )}
