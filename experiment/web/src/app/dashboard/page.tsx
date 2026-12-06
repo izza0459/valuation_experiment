@@ -12,7 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Select } from "@/design-system";
 import { LeadsMap, STAGE_COLOURS, type Pin } from "@/components/vp/LeadsMap";
 import { PageHead, Shell, Tip } from "@/components/vp/ui";
-import { formatDate } from "@/components/vp/format";
+import { formatDate, formatDateTime } from "@/components/vp/format";
 import { apiFetch } from "@/lib/api";
 
 type Count = { key: string; label: string; count: number; ids: number[] };
@@ -24,6 +24,17 @@ type FunnelStage = {
   drop?: { count: number; pct: number | null };
   lost: { count: number; ids: number[] };
 };
+type Callback = {
+  id: number;
+  ref: string;
+  property: string;
+  call_back_at: string;
+  late: boolean;
+  contact_name: string;
+  contact_number: string;
+  status_label: string;
+  remark: string;
+};
 type Overview = {
   scope: "all" | "team" | "mine";
   people: { id: number; name: string }[];
@@ -31,12 +42,14 @@ type Overview = {
   to: string;
   tiles: {
     active: number;
+    callbacks_due: number;
     new: number;
     issued: number;
     lost: number;
     win_rate: number | null;
     avg_turnaround_hours: number | null;
   };
+  callbacks: Callback[];
   by_stage: Count[];
   funnel: FunnelStage[];
   lost_reasons: Count[];
@@ -60,6 +73,8 @@ const SCOPE_TIP = {
   team: "Your leads and those of everyone who reports to you.",
   mine: "The leads you hold a role on.",
 };
+
+const CALLBACKS_TIP = "Scheduling calls to make today or already late.";
 
 /** The Jobs list showing just these leads. */
 const jobsLink = (label: string, ids: number[]) =>
@@ -104,6 +119,8 @@ export default function DashboardPage() {
       ) : (
         <div style={{ display: "grid", gap: 16 }}>
           <div className="dash-tiles">
+            <Tile label="Call-backs due" value={data.tiles.callbacks_due} tip={CALLBACKS_TIP} caption={CALLBACKS_TIP}
+              tone={data.tiles.callbacks_due > 0 ? "amber" : undefined} />
             <Tile label="Active leads" value={data.tiles.active} tip="Leads not yet issued or lost, whatever the dates." tone="teal" />
             <Tile label="New" value={data.tiles.new} tip="Leads created in the period." tone="blue" />
             <Tile label="Issued" value={data.tiles.issued} tip="Reports issued in the period." tone="green" />
@@ -113,6 +130,16 @@ export default function DashboardPage() {
             <Tile label="Turnaround" value={data.tiles.avg_turnaround_hours === null ? "—" : `${Math.round(data.tiles.avg_turnaround_hours)} h`}
               tip="Average time from the request arriving to the report being issued, for reports issued in the period." />
           </div>
+
+          {data.callbacks.length > 0 ? (
+            <Card title="Call-backs due" tip={CALLBACKS_TIP}>
+              <Callbacks items={data.callbacks} total={data.tiles.callbacks_due} />
+            </Card>
+          ) : data.tiles.callbacks_due === 0 && data.by_stage.some((c) => c.key === "scheduling" && c.count > 0) ? (
+            <Card title="Call-backs due" tip={CALLBACKS_TIP}>
+              <div style={{ fontSize: 14, color: "var(--text-muted)" }}>No call-backs due.</div>
+            </Card>
+          ) : null}
 
           <div className="dash-cols">
             <Card title="Funnel and drop-off" tip="Leads that reached each stage in the period. Drop-off is the share of the previous stage's leads that didn't reach this one; lost counts leads marked lost at that stage.">
@@ -169,9 +196,21 @@ export default function DashboardPage() {
   );
 }
 
-const TONES = { teal: "var(--stage-valuation)", blue: "var(--stage-scheduling)", green: "var(--stage-send)", red: "var(--red-600)" };
+const TONES = {
+  teal: "var(--stage-valuation)",
+  blue: "var(--stage-scheduling)",
+  green: "var(--stage-send)",
+  red: "var(--red-600)",
+  amber: "var(--amber-600)",
+};
 
-function Tile({ label, value, tip, tone }: { label: string; value: number | string; tip: string; tone?: keyof typeof TONES }) {
+function Tile({ label, value, tip, tone, caption }: {
+  label: string;
+  value: number | string;
+  tip: string;
+  tone?: keyof typeof TONES;
+  caption?: string;
+}) {
   const colour = tone ? TONES[tone] : undefined;
   return (
     <div className="card dash-tile" style={{ borderTop: `3px solid ${colour ?? "var(--border-default)"}` }}>
@@ -180,6 +219,7 @@ function Tile({ label, value, tip, tone }: { label: string; value: number | stri
         <Tip text={tip} size={13} />
       </div>
       <div className="num" style={{ fontSize: 28, fontWeight: 900, marginTop: 4, color: colour }}>{value}</div>
+      {caption && <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 2 }}>{caption}</div>}
     </div>
   );
 }
@@ -196,6 +236,45 @@ function Card({ title, tip, right, children }: { title: string; tip: string; rig
       </div>
       {children}
     </section>
+  );
+}
+
+/** One row per due call-back: who to call, when, and how the last call went. */
+function Callbacks({ items, total }: { items: Callback[]; total: number }) {
+  const oneLine: React.CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 };
+  return (
+    <div style={{ display: "grid" }}>
+      {items.map((c) => {
+        const status = [c.status_label, c.remark].filter(Boolean).join(" · ");
+        return (
+          <div
+            key={c.id}
+            className="row wrap"
+            style={{ minHeight: 44, gap: "4px 16px", padding: "8px 0", borderTop: "1px solid var(--border-default)", fontSize: 14 }}
+          >
+            <Link href={`/jobs/${c.id}`} style={{ fontWeight: 700, minWidth: 90 }}>{c.ref}</Link>
+            <span style={{ ...oneLine, flex: "2 1 180px" }} title={c.property}>{c.property}</span>
+            <span className="num" style={{ whiteSpace: "nowrap" }}>
+              {formatDateTime(c.call_back_at)}
+              {c.late && <b style={{ color: "var(--red-600)", marginLeft: 6 }}>Late</b>}
+            </span>
+            <span style={{ whiteSpace: "nowrap" }}>
+              {c.contact_name || "No contact"}
+              {c.contact_number && (
+                <>
+                  {" · "}
+                  <a href={`tel:${c.contact_number.replace(/\s+/g, "")}`}>{c.contact_number}</a>
+                </>
+              )}
+            </span>
+            <span style={{ ...oneLine, flex: "1 1 160px", color: "var(--text-secondary)" }} title={status}>{status}</span>
+          </div>
+        );
+      })}
+      {total > items.length && (
+        <div style={{ fontSize: 12.5, color: "var(--text-muted)", paddingTop: 8 }}>+ {total - items.length} more</div>
+      )}
+    </div>
   );
 }
 
