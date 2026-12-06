@@ -67,6 +67,9 @@ class JobListSerializer(serializers.ModelSerializer):
     inspection_booked_at = serializers.DateTimeField(read_only=True)
     # The valuer's badge: reviewer changes still to accept (PR-01).
     reviewer_changes_to_accept = serializers.SerializerMethodField()
+    # When the job entered its current status (time in stage); annotated by
+    # the list query, None without it.
+    stage_entered_at = serializers.DateTimeField(read_only=True, default=None)
 
     class Meta:
         model = Job
@@ -75,7 +78,7 @@ class JobListSerializer(serializers.ModelSerializer):
             "property_label", "location_line", "property_type", "valuer_name", "purpose",
             "status", "status_label", "progress", "version", "is_locked",
             "date_time_request_received", "created_at", "updated_at", "inspection_booked_at",
-            "reviewer_changes_to_accept",
+            "reviewer_changes_to_accept", "stage_entered_at",
         ]
 
     def get_reviewer_changes_to_accept(self, job) -> int:

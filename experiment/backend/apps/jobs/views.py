@@ -1,11 +1,13 @@
 import datetime
 
-from django.db.models import Q
+from django.db.models import Case, DateTimeField, IntegerField, OuterRef, Q, Subquery, Value, When
+from django.db.models.functions import Coalesce
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import mixins, viewsets
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,9 +25,9 @@ from .field_config import TABS, serialize_config
 from .intake import create_job
 from .models import Job, JobTransition
 from .serializers import JobDetailSerializer, JobListSerializer
-from .tabs import TabError, accept_reviewer_edits, job_tab_state, patch_tab, set_report_exclusions
+from .tabs import STAGE_FOR_STATUS, TabError, accept_reviewer_edits, job_tab_state, patch_tab, set_report_exclusions
 from .transitions import perform_transition, transition_log
-from .workflow import JobStatus
+from .workflow import PRE_REVIEW_STATUSES, JobStatus
 
 
 class FieldConfigView(APIView):
@@ -74,8 +76,102 @@ class OptionsView(APIView):
         return Response(payload)
 
 
+class JobPagination(PageNumberPagination):
+    page_size = 25
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
+# The jobs list's stage filter: each stage covers the statuses mapped to it.
+LIST_STAGES = ("setup", "scheduling", "inspection", "valuation", "review", "issued")
+# The jobs list's views, as counted by JobCountsView ("team" for managers only).
+LIST_VIEWS = ("all", "open", "mine", "team", "review", "lost")
+# The list filters the counts apply; `view`, `status`, `ids` and paging are left out.
+COUNT_FILTERS = ("q", "stage", "bank", "valuer", "type")
+STAGE_ORDER = [*PRE_REVIEW_STATUSES, JobStatus.PEER_REVIEW, JobStatus.APPROVED_SIGNED, JobStatus.ISSUED]
+LIST_ORDERINGS = {"ref": "bayut_internal_reference_no", "age": "age_at", "stage": "stage_rank",
+                  "updated": "updated_at", "in_stage": "stage_entered_at"}
+
+
+def _filtered(queryset, params, user, action, *, apply_view=True):
+    """The jobs list's filters and views, shared by the list and its counts."""
+    # Dashboard filters (design brief S1).
+    if status := params.get("status"):
+        queryset = queryset.filter(status=status)
+    if bank := params.get("bank"):
+        queryset = queryset.filter(bank_id=bank)
+    if valuer := params.get("valuer"):
+        queryset = queryset.filter(Q(valuer_id=valuer) | Q(registered_valuer_id=valuer))
+    # The dashboard's stage and section cards filter the list to their jobs.
+    ids = params.get("ids")
+    if ids:
+        queryset = queryset.filter(pk__in=[int(i) for i in ids.split(",") if i.strip().isdigit()])
+    if property_type := params.get("type"):
+        queryset = queryset.filter(summary__property_category=property_type)
+    if (stage := params.get("stage")) in LIST_STAGES:
+        queryset = queryset.filter(status__in=[s for s, st in STAGE_FOR_STATUS.items() if st == stage])
+    if search := params.get("q"):
+        queryset = queryset.filter(
+            Q(bayut_internal_reference_no__icontains=search)
+            | Q(bank_reference_no__icontains=search)
+            | Q(client_name__icontains=search)
+            | Q(property__building_name__icontains=search)
+            | Q(property__community_name__icontains=search)
+            | Q(property__unit_number__icontains=search)
+        )
+
+    # "My jobs" / "My team" / "Awaiting my review" / "Open" / "Lost" views.
+    # Lost leads only show under Lost (or when a dashboard card names them).
+    view = params.get("view") if apply_view else None
+    if view == "lost":
+        queryset = queryset.filter(status=JobStatus.LOST)
+    elif action == "list" and not ids and not params.get("status"):
+        queryset = queryset.exclude(status=JobStatus.LOST)
+    if view == "team":
+        queryset = queryset.filter(team_condition(user.team_ids()))
+    elif view == "mine":
+        queryset = queryset.filter(
+            Q(valuer=user) | Q(registered_valuer=user) | Q(inspected_by=user) | Q(admin_user=user)
+        )
+    elif view == "review":
+        queryset = queryset.filter(status=JobStatus.PEER_REVIEW, peer_reviewer=user)
+    elif view == "open":
+        queryset = queryset.exclude(status=JobStatus.ISSUED)
+    return queryset
+
+
+def _ordered(queryset, ordering, user):
+    """The list's sort: a whitelisted `ordering` (unknown values ignored), else
+    jobs waiting for my review first, then other active jobs, then issued;
+    oldest instruction first within each. Annotates `stage_entered_at`."""
+    entered = JobTransition.objects.filter(job=OuterRef("pk"), to_status=OuterRef("status")).order_by("-created_at")
+    queryset = queryset.annotate(
+        stage_entered_at=Coalesce(Subquery(entered.values("created_at")[:1]), "created_at",
+                                  output_field=DateTimeField()),
+        age_at=Coalesce("date_time_request_received", "created_at", output_field=DateTimeField()),
+    )
+    ordering = ordering or ""
+    field = LIST_ORDERINGS.get(ordering.removeprefix("-"))
+    if field:
+        if field == "stage_rank":
+            queryset = queryset.annotate(stage_rank=Case(
+                *[When(status=s, then=Value(i)) for i, s in enumerate(STAGE_ORDER)],
+                default=Value(len(STAGE_ORDER)), output_field=IntegerField(),
+            ))
+        if ordering.startswith("-"):
+            return queryset.order_by(f"-{field}", "-id")
+        return queryset.order_by(field, "id")
+    queryset = queryset.annotate(rank=Case(
+        When(status=JobStatus.PEER_REVIEW, peer_reviewer=user, then=Value(0)),
+        When(status=JobStatus.ISSUED, then=Value(2)),
+        default=Value(1), output_field=IntegerField(),
+    ))
+    return queryset.order_by("rank", "age_at", "id")
+
+
 class JobViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsAuthenticated, IsJobParticipantOrAdmin]
+    pagination_class = JobPagination
 
     def get_permissions(self):
         # Ops (or an admin) takes the instruction in (CLAUDE.md §3).
@@ -105,48 +201,9 @@ class JobViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
             ),
             self.request.user,
         )
-
-        params = self.request.query_params
-
-        # Dashboard filters (design brief S1).
-        if status := params.get("status"):
-            queryset = queryset.filter(status=status)
-        if bank := params.get("bank"):
-            queryset = queryset.filter(bank_id=bank)
-        if valuer := params.get("valuer"):
-            queryset = queryset.filter(Q(valuer_id=valuer) | Q(registered_valuer_id=valuer))
-        # The dashboard's stage and section cards filter the list to their jobs.
-        if ids := params.get("ids"):
-            queryset = queryset.filter(pk__in=[int(i) for i in ids.split(",") if i.strip().isdigit()])
-        if property_type := params.get("type"):
-            queryset = queryset.filter(summary__property_category=property_type)
-        if search := params.get("q"):
-            queryset = queryset.filter(
-                Q(bayut_internal_reference_no__icontains=search)
-                | Q(bank_reference_no__icontains=search)
-                | Q(client_name__icontains=search)
-                | Q(property__building_name__icontains=search)
-                | Q(property__community_name__icontains=search)
-                | Q(property__unit_number__icontains=search)
-            )
-
-        # "My jobs" / "My team" / "Awaiting my review" / "Lost" views. Lost leads
-        # only show under Lost (or when a dashboard card names them).
-        view = params.get("view")
-        user = self.request.user
-        if view == "lost":
-            queryset = queryset.filter(status=JobStatus.LOST)
-        elif self.action == "list" and not ids and not params.get("status"):
-            queryset = queryset.exclude(status=JobStatus.LOST)
-        if view == "team":
-            queryset = queryset.filter(team_condition(user.team_ids()))
-        elif view == "mine":
-            queryset = queryset.filter(
-                Q(valuer=user) | Q(registered_valuer=user) | Q(inspected_by=user) | Q(admin_user=user)
-            )
-        elif view == "review":
-            queryset = queryset.filter(status=JobStatus.PEER_REVIEW, peer_reviewer=user)
-
+        queryset = _filtered(queryset, self.request.query_params, self.request.user, self.action)
+        if self.action == "list":
+            queryset = _ordered(queryset, self.request.query_params.get("ordering"), self.request.user)
         return queryset
 
     def get_serializer_class(self):
@@ -615,6 +672,26 @@ class DashboardView(APIView):
         people = [{"id": u.pk, "name": str(u)} for u in users.order_by("first_name", "last_name", "email")]
         return Response({"scope": scope, "people": people if scope != "mine" else [],
                          **dashboard.overview(jobs, begin, end)})
+
+
+class JobCountsView(APIView):
+    """GET: how many jobs each jobs-list view holds, with the list's filters
+    (q, stage, bank, valuer, type) applied: `{"views": {"all", "open", "mine",
+    "team", "review", "lost": int}}`. "team" is for managers only, like its tab."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        user = request.user
+        jobs = visible_jobs(Job.objects.all(), user)
+        filters = {k: request.query_params[k] for k in COUNT_FILTERS if request.query_params.get(k)}
+        is_manager = user.direct_reports.filter(is_active=True).exists()
+        views = {
+            view: _filtered(jobs, {**filters, "view": view}, user, "list").count()
+            for view in LIST_VIEWS
+            if view != "team" or is_manager
+        }
+        return Response({"views": views})
 
 
 class JobKpiView(APIView):
