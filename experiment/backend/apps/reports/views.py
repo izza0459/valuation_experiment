@@ -116,19 +116,20 @@ class EmailDraftView(_JobReportView):
 
 class ReportDeliveryView(_JobReportView):
     """GET: who the issued report has been sent to. POST: send it to someone at
-    the bank — `{"email": ..., "name": ..., "message": ...}`. Only the admin who
+    the bank — `{"email": ..., "name": ..., "message": ..., "cc": [...]}`. Only the admin who
     took the instruction (or a platform admin), and only once it is issued."""
 
     def get(self, request, pk):
         job = self._job(request, pk)
-        return Response([describe_delivery(d) for d in job.deliveries.select_related("requested_by")])
+        deliveries = job.deliveries.select_related("job", "report_version", "requested_by")
+        return Response([describe_delivery(d) for d in deliveries])
 
     def post(self, request, pk):
         job = self._job(request, pk)
         body = request.data if isinstance(request.data, dict) else {}
         try:
             delivery = request_delivery(job, request.user, body.get("email"), body.get("name"), body.get("message"),
-                                        body.get("subject"), body.get("body"))
+                                        body.get("subject"), body.get("body"), cc=body.get("cc"))
         except TabError as exc:  # not allowed, not issued yet, or a bad address
             return Response(exc.payload(), status=exc.status)
         request_send(delivery.pk)

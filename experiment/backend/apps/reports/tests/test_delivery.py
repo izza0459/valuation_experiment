@@ -132,3 +132,53 @@ class TestSendToBank:
     def test_a_platform_admin_can_send_too(self, issued):
         other_admin = make_user("other", roles=["admin"], licence=None)
         assert send(other_admin, issued, email="ops@bank.example").status_code == 201
+
+
+class TestCopyAndLog:
+    def test_copied_addresses_are_stored_and_sent(self, issued, boss, mailoutbox):
+        res = send(boss, issued, email="rana@bank.example",
+                   cc=[" b@bank.example ", "", "B@bank.example", "rana@bank.example", "c@bank.example"])
+        assert res.status_code == 201, res.json()
+        data = res.json()
+        assert data["cc"] == ["b@bank.example", "c@bank.example"]
+        assert data["status"] == "sent"
+        assert ReportDelivery.objects.get().cc == ["b@bank.example", "c@bank.example"]
+        (mail,) = mailoutbox
+        assert mail.to == ["rana@bank.example"]
+        assert mail.cc == ["b@bank.example", "c@bank.example"]
+
+    def test_an_invalid_copy_address_is_refused_and_nothing_is_sent(self, issued, boss, mailoutbox):
+        res = send(boss, issued, email="a@bank.example", cc=["b@bank.example", "bad"])
+        assert res.status_code == 400
+        assert "bad" in res.json()["errors"]["cc"]
+        assert not ReportDelivery.objects.exists()
+        assert mailoutbox == []
+
+    def test_at_most_ten_copied_addresses(self, issued, boss):
+        res = send(boss, issued, email="a@bank.example", cc=[f"c{i}@bank.example" for i in range(11)])
+        assert res.status_code == 400 and "cc" in res.json()["errors"]
+        assert not ReportDelivery.objects.exists()
+
+    def test_a_demo_drops_the_copy_and_says_so(self, issued, boss, mailoutbox, settings):
+        settings.REPORT_EMAIL_REDIRECT_TO = ["demo@example.test"]
+        assert send(boss, issued, email="rana@bank.example", cc=["b@bank.example"]).status_code == 201
+        (mail,) = mailoutbox
+        assert mail.to == ["demo@example.test"]
+        assert mail.cc == []
+        assert "and copy b@bank.example" in mail.body
+        assert ReportDelivery.objects.get().cc == ["b@bank.example"]
+
+    def test_the_log_names_the_attachment_and_report_version(self, issued, boss):
+        from apps.reports.delivery import describe_delivery
+
+        data = send(boss, issued, email="rana@bank.example").json()
+        version = issued.report_versions.get(issued_at__isnull=False)
+        assert data["attachment_name"] == f"{issued.file_stem}.pdf"
+        assert data["report_version"]["id"] == version.id
+        assert data["report_version"]["job_version"] == version.job_version
+        assert data["cc"] == []
+        described = describe_delivery(ReportDelivery.objects.get())
+        assert described["attachment_name"] == f"{issued.file_stem}.pdf"
+        assert described["report_version"]["job_version"] == version.job_version
+        listed = client_for(boss).get(f"/api/jobs/{issued.pk}/").json()["deliveries"][0]
+        assert listed["report_version"]["job_version"] == version.job_version

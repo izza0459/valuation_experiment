@@ -51,7 +51,36 @@ def bank_contacts(job) -> list[dict]:
     ]
 
 
-def request_delivery(job, user, email, name="", message="", subject=None, body=None) -> ReportDelivery:
+MAX_CC = 10
+
+
+def clean_cc(cc, email) -> list[str]:
+    """The copied addresses: stripped, blanks and repeats (and the main address)
+    dropped, at most MAX_CC, each a valid email."""
+    if cc in (None, ""):
+        return []
+    if not isinstance(cc, list) or not all(isinstance(c, str) for c in cc):
+        raise DeliveryError("Some values are invalid.", errors={"cc": "Send a list of email addresses."})
+    seen, cleaned = {email.lower()}, []
+    for address in (c.strip() for c in cc):
+        if address and address.lower() not in seen:
+            seen.add(address.lower())
+            cleaned.append(address)
+    if len(cleaned) > MAX_CC:
+        raise DeliveryError("Some values are invalid.", errors={"cc": f"Copy at most {MAX_CC} addresses."})
+    bad = []
+    for address in cleaned:
+        try:
+            validate_email(address)
+        except ValidationError:
+            bad.append(address)
+    if bad:
+        raise DeliveryError("Some values are invalid.",
+                            errors={"cc": f"Not a valid email address: {', '.join(bad)}"})
+    return cleaned
+
+
+def request_delivery(job, user, email, name="", message="", subject=None, body=None, cc=None) -> ReportDelivery:
     if not may_send(user, job):
         raise DeliveryNotAllowed("Only the admin who created this job can send the report.")
     version = job.report_versions.filter(issued_at__isnull=False).order_by("-issued_at").first()
@@ -63,6 +92,7 @@ def request_delivery(job, user, email, name="", message="", subject=None, body=N
         validate_email(email)
     except ValidationError as exc:
         raise DeliveryError("Some values are invalid.", errors={"email": "Enter a valid email address."}) from exc
+    cc = clean_cc(cc, email)
 
     name = (name or "").strip() if isinstance(name, str) else ""
     if not name:
@@ -76,6 +106,7 @@ def request_delivery(job, user, email, name="", message="", subject=None, body=N
         report_version=version,
         recipient_name=name[:255],
         recipient_email=email,
+        cc=cc,
         message=message.strip() if isinstance(message, str) else "",
         subject=subject[:255],
         body=body,
@@ -84,10 +115,14 @@ def request_delivery(job, user, email, name="", message="", subject=None, body=N
 
 
 def describe_delivery(delivery: ReportDelivery) -> dict:
+    v = delivery.report_version
     return {
         "id": delivery.id,
         "recipient_name": delivery.recipient_name,
         "recipient_email": delivery.recipient_email,
+        "cc": delivery.cc or [],
+        "attachment_name": f"{delivery.job.file_stem}.pdf",
+        "report_version": {"id": v.id, "job_version": v.job_version, "issued_at": v.issued_at},
         "message": delivery.message,
         "subject": delivery.subject,
         "status": delivery.status,
@@ -113,17 +148,20 @@ def send_delivery(delivery_id: int) -> ReportDelivery:
         subject, body = drafted["subject"], drafted["body"]
     if delivery.message:
         body = f"{delivery.message}\n\n{body}"
-    to = [delivery.recipient_email]
-    # Demo / staging: the report goes to our own inbox, never to the bank.
+    to, cc = [delivery.recipient_email], delivery.cc or None
+    # Demo / staging: the report goes to our own inbox, never to the bank or the copied.
     if settings.REPORT_EMAIL_REDIRECT_TO:
         to = list(settings.REPORT_EMAIL_REDIRECT_TO)
+        copied = f" and copy {', '.join(cc)}" if cc else ""
+        cc = None
         subject = f"[DEMO for {delivery.recipient_email}] {subject}"
-        body = f"[Demo: in production this would go to {delivery.recipient_email}.]\n\n{body}"
+        body = f"[Demo: in production this would go to {delivery.recipient_email}{copied}.]\n\n{body}"
     try:
         email = EmailMessage(
             subject=subject,
             body=body,
             to=to,
+            cc=cc,
             bcc=settings.REPORT_EMAIL_BCC,
             reply_to=[delivery.requested_by.email] if delivery.requested_by and delivery.requested_by.email else None,
         )

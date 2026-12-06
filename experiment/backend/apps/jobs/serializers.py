@@ -332,7 +332,7 @@ class JobDetailSerializer(serializers.ModelSerializer):
     def get_deliveries(self, job) -> list:
         from apps.reports.delivery import describe_delivery
 
-        return [describe_delivery(d) for d in job.deliveries.select_related("requested_by")]
+        return [describe_delivery(d) for d in job.deliveries.select_related("job", "report_version", "requested_by")]
 
     def get_countersigned_by_name(self, job):
         return str(job.countersigned_by) if job.countersigned_by_id else None
