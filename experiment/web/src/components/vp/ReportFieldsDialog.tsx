@@ -70,7 +70,10 @@ export function ReportFieldsDialog({
     }
   }
 
-  const withFields = tabs.filter((t) => t.fields.length > 0);
+  // Internal fields (the AVM deviation reason) are never printed, so they are
+  // not offered here at all.
+  const listed = (t: TabDef) => t.fields.filter((f) => f.report !== "internal");
+  const withFields = tabs.filter((t) => listed(t).length > 0);
   const oldServer = !tabs.some((t) => t.fields.some((f) => f.report));
 
   return (
@@ -99,7 +102,7 @@ export function ReportFieldsDialog({
           </div>
         )}
         {withFields.map((tab) => {
-          const optional = tab.fields
+          const optional = listed(tab)
             .filter((f) => (f.report ? f.report === "optional" : f.report_optional))
             .map((f) => `${tab.key}.${f.key}`);
           const allOn = optional.every((k) => !off.has(k));
@@ -118,7 +121,7 @@ export function ReportFieldsDialog({
                 )}
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: "6px 16px" }}>
-                {tab.fields.map((f) => {
+                {listed(tab).map((f) => {
                   const key = `${tab.key}.${f.key}`;
                   const kind = f.report ?? (f.report_optional ? "optional" : "always");
                   const fixed = kind !== "optional";
