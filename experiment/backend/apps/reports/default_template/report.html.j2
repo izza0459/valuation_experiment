@@ -60,18 +60,23 @@
 {% if picked %}<div class="card {{ cls }}"><div class="ct">{{ title }}</div>{{ table(picked) }}</div>{% endif %}
 {%- endmacro %}
 
-{% macro signature(person, role) -%}
+{# `line`: the signing space and date. Only the Opinion of Market Value is signed;
+   the summary page carries the same names and registration numbers without it. #}
+{% macro signature(person, role, line=true) -%}
 <div class="signature">
-  <div class="sig-line"></div>
+  {% if line %}<div class="sig-line"></div>{% endif %}
   {% if person %}
   <div class="sig-name">{{ person.name }}</div>
   <div class="sig-role">{{ role }}{% if person.title %} · {{ person.title }}{% endif %}</div>
   {% if person.qualifications %}<div>{{ person.qualifications }}</div>{% endif %}
+  <div class="sig-regs">
   {% if person.rera_no %}<div>RERA registration no.: {{ person.rera_no }}</div>{% endif %}
   {% if person.rics_no %}<div>RICS membership no.: {{ person.rics_no }}</div>{% endif %}
+  </div>
   {% else %}
   <div class="sig-name missing">{{ role }} not assigned</div>
   {% endif %}
+  {% if line %}<div class="sig-date">Date signed:</div>{% endif %}
 </div>
 {%- endmacro %}
 
@@ -194,8 +199,8 @@
   </div>
 
   <div class="signatures">
-    {{ signature(valuer, "Valuer") }}
-    {{ signature(counter_signatory, "Counter-signatory") }}
+    {{ signature(valuer, "Valuer", false) }}
+    {{ signature(counter_signatory, "Counter-signatory", false) }}
   </div>
 </section>
 
@@ -361,18 +366,20 @@
     {% endfor %}
   </table>
   {% if chart %}
+  {% set n = namespace(sold=0, asking=0) %}
+  {% for c in comparables %}{% if c.transaction and c.transaction.lower().startswith("sold") %}{% set n.sold = n.sold + 1 %}{% elif c.transaction and c.transaction.lower().startswith("asking") %}{% set n.asking = n.asking + 1 %}{% endif %}{% endfor %}
   <div class="chart">
     <div class="ct">Comparable evidence · AED / sqft</div>
-    <svg viewBox="0 0 600 230" font-family="IBM Plex Mono, monospace">
+    <svg viewBox="0 0 600 230" font-family="IBM Plex Mono, monospace" role="img" aria-label="Bar chart of the price per square foot of each comparable{% if chart.subject_y is not none %}, with the subject property's Market Value rate {{ chart.subject }} marked{% endif %}. The figures are in the table above.">
       {% for t in chart.ticks %}
       <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ t.y }}" y2="{{ t.y }}" stroke="#e3e6e4" stroke-width="{{ 1 if loop.first else 0.6 }}"/>
-      <text x="{{ chart.left - 8 }}" y="{{ t.y + 3 }}" text-anchor="end" font-size="9" fill="#8a918d">{{ t.label }}</text>
+      <text x="{{ chart.left - 8 }}" y="{{ t.y + 3 }}" text-anchor="end" font-size="9" fill="#6b726e">{{ t.label }}</text>
       {% endfor %}
       {% for b in chart.bars %}
       <rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="3" fill="{{ '#123d28' if b.top else '#1e6b45' }}"/>
       <text x="{{ b.cx }}" y="{{ b.y - 6 }}" text-anchor="middle" font-size="10" font-weight="600" fill="#1b1f1d">{{ b.value }}</text>
       <text x="{{ b.cx }}" y="{{ chart.base + 14 }}" text-anchor="middle" font-size="8" font-weight="600" fill="#1b1f1d" font-family="IBM Plex Sans, sans-serif">{{ b.label }}</text>
-      <text x="{{ b.cx }}" y="{{ chart.base + 26 }}" text-anchor="middle" font-size="8" fill="#8a918d" font-family="IBM Plex Sans, sans-serif">{{ b.sub }}</text>
+      <text x="{{ b.cx }}" y="{{ chart.base + 26 }}" text-anchor="middle" font-size="8" fill="#6b726e" font-family="IBM Plex Sans, sans-serif">{{ b.sub }}</text>
       {% endfor %}
       {% if chart.subject_y is not none %}
       <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ chart.subject_y }}" y2="{{ chart.subject_y }}" stroke="#a86a12" stroke-width="1.2" stroke-dasharray="5 4"/>
@@ -380,6 +387,9 @@
       <text x="{{ chart.right }}" y="{{ chart.subject_y + 13 }}" text-anchor="end" font-size="9" font-weight="600" fill="#a86a12">{{ chart.subject }}</text>
       {% endif %}
     </svg>
+    <p class="note" style="margin: 2mm 0 1mm;">
+      Based on {{ comparables | length }} comparable{{ "" if comparables | length == 1 else "s" }}{% if n.sold or n.asking %}: {{ n.sold }} sold, {{ n.asking }} asking{% endif %}. Bars show the price per square foot of built-up area; the dashed line is the rate applied to the subject property.
+    </p>
   </div>
   {% endif %}
   {% endif %}
