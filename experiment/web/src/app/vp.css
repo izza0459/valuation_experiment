@@ -1458,3 +1458,31 @@
 @media (prefers-reduced-motion: reduce) {
   .notetoast, .notetoast-bar { animation: none; }
 }
+
+/* PDF viewer (view only): our toolbar over pdf.js pages. */
+.pdfv { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--border-subtle); border-radius: 10px;
+  overflow: hidden; background: var(--surface-card); }
+.pdfv-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--border-divider); background: var(--surface-card); }
+.pdfv-info { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.pdfv-title { font-size: 13.5px; font-weight: 600; color: var(--text-primary); min-width: 0; }
+.pdfv-pages { flex-shrink: 0; font-size: 12.5px; color: var(--text-muted); }
+.pdfv-tools { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.pdfv-btn, .pdfv-zoom { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 36px; padding: 0 8px;
+  border: 0; border-radius: 8px; background: none; color: var(--text-secondary); font: inherit; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; text-decoration: none; }
+.pdfv-btn:hover:not(:disabled), .pdfv-zoom:hover:not(:disabled) { background: var(--surface-subtle); color: var(--text-primary); }
+.pdfv-btn:disabled, .pdfv-zoom:disabled { opacity: 0.4; cursor: default; }
+.pdfv-zoom { min-width: 52px; }
+.pdfv-scroll { flex: 1; min-height: 0; overflow: auto; padding: 16px; background: var(--surface-subtle);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.pdfv-page { flex-shrink: 0; margin: 0 auto; background: #fff; border-radius: 4px; box-shadow: 0 1px 3px rgba(16, 24, 40, 0.12), 0 0 0 1px var(--border-subtle); }
+.pdfv-page canvas { display: block; width: 100%; height: 100%; border-radius: 4px; }
+.pdfv-msg { margin: auto; display: grid; justify-items: center; gap: 10px; font-size: 14px; color: var(--text-muted); text-align: center; }
+.pdfv-retry { height: 36px; padding: 0 14px; border: 1px solid var(--border-default); border-radius: 8px; background: var(--surface-card);
+  font: inherit; font-size: 13px; cursor: pointer; }
+.ni-preview-pdf { flex: 1; }
+.doc-pdf { height: 480px; }
+@media (pointer: coarse) {
+  .pdfv-btn, .pdfv-zoom, .pdfv-retry { min-height: 44px; height: 44px; min-width: 44px; }
+}

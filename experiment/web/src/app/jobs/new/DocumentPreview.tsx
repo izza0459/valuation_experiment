@@ -5,6 +5,7 @@
 
 import { useEffect, useMemo } from "react";
 import { Button, Icon } from "@/design-system";
+import { PdfViewer } from "@/components/vp/PdfViewer";
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
@@ -29,6 +30,8 @@ export function DocumentPreview({ file, onPick }: { file: File | null; onPick: (
   const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
   const isImage = IMAGE_TYPES.has(file.type);
 
+  if (url && isPdf) return <PdfViewer src={url} title={file.name} className="ni-preview-pdf" />;
+
   return (
     <>
       <div className="row" style={{ gap: 10, fontSize: 14, marginBottom: 8 }}>
@@ -37,9 +40,7 @@ export function DocumentPreview({ file, onPick }: { file: File | null; onPick: (
           <a href={url} target="_blank" rel="noreferrer">Open in new tab</a>
         )}
       </div>
-      {!url ? null : isPdf ? (
-        <iframe title="Uploaded document" className="ni-preview-frame" src={url} />
-      ) : isImage ? (
+      {!url ? null : isImage ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={url} alt={file.name} className="ni-preview-frame" style={{ objectFit: "contain" }} />
       ) : (
