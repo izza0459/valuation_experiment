@@ -2,12 +2,12 @@
 
 /**
  * Jobs list — design brief S1, reworked to the jobs redesign sample:
- * a "what needs me now" band, counts on every tab, one filter row with
- * one "Clear filters", sortable headers, row-click preview and real paging.
+ * one filter row with one "Clear filters", sortable headers, row-click
+ * preview and real paging.
  * Filtering, sorting and paging are all server-side (/api/jobs/).
  */
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { Avatar, Button, Icon } from "@/design-system";
 import { LeadPreview } from "@/components/vp/LeadPreview";
@@ -16,20 +16,20 @@ import { PipelineFunnel, type CardFilter } from "@/components/vp/PipelineFunnel"
 import { formatDateTime } from "@/components/vp/format";
 import { useMe } from "@/lib/auth";
 import { useOptions } from "@/lib/options";
-import { useJobCounts, useJobs, type JobFilters, type JobListItem } from "@/lib/jobs";
+import { useJobs, type JobFilters, type JobListItem } from "@/lib/jobs";
 
 const PAGE_SIZE = 25;
 
 type ViewKey = NonNullable<JobFilters["view"]>;
 
-const VIEWS: { key: ViewKey; label: string; managers?: boolean; help?: string }[] = [
+const VIEWS: { key: ViewKey; label: string; managers?: boolean }[] = [
   { key: "all", label: "All" },
   { key: "mine", label: "My jobs" },
   // Managers: their own and everyone below them.
   { key: "team", label: "My team", managers: true },
   // "Awaiting review", as in the design: short enough for a phone.
-  { key: "review", label: "Awaiting review", help: "Jobs waiting for your sign-off" },
-  { key: "lost", label: "Lost", help: "Leads that won't go ahead" },
+  { key: "review", label: "Awaiting review" },
+  { key: "lost", label: "Lost" },
 ];
 
 /** The list API's `stage` values (tabs.STAGE_FOR_STATUS). */
@@ -78,8 +78,6 @@ export default function JobsPage() {
   const { data: page, isLoading, isError, refetch } = useJobs(
     card ? { ...query, view: "all", ids: card.ids.length ? card.ids.join(",") : "0" } : query,
   );
-  // Per-view counts under the same filters (tabs and band).
-  const { data: counts } = useJobCounts(filters);
   // The lead shown in the preview panel, if any.
   const [preview, setPreview] = useState<number | null>(null);
   const { data: me } = useMe();
@@ -93,7 +91,6 @@ export default function JobsPage() {
   const views = VIEWS.filter((v) => !v.managers || isManager);
   const view = filters.view ?? "all";
   const pageNo = filters.page ?? 1;
-  const viewCount = (k: string) => counts?.views?.[k];
   // Any filter, view, sort change goes back to page 1.
   const set = (patch: Partial<JobFilters>) => setFilters((f) => ({ ...f, page: 1, ...patch }));
   const pickView = (k: ViewKey) => {
@@ -130,19 +127,6 @@ export default function JobsPage() {
     </th>
   );
 
-  // Tabs: roving tabIndex; Left/Right/Home/End move and select.
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const onTabKey = (e: KeyboardEvent, i: number) => {
-    let to = -1;
-    if (e.key === "ArrowRight") to = (i + 1) % views.length;
-    else if (e.key === "ArrowLeft") to = (i - 1 + views.length) % views.length;
-    else if (e.key === "Home") to = 0;
-    else if (e.key === "End") to = views.length - 1;
-    if (to < 0) return;
-    e.preventDefault();
-    pickView(views[to].key);
-    tabRefs.current[to]?.focus();
-  };
   const activeView = views.find((v) => v.key === view);
 
   // Paging.
@@ -164,7 +148,6 @@ export default function JobsPage() {
     }
   };
 
-  const reviewCount = viewCount("review") ?? 0;
   const subStatus = (j: JobListItem) =>
     j.inspection_booked_at && j.progress?.stage === "inspection"
       ? `Booked ${formatDateTime(j.inspection_booked_at)}`
@@ -183,39 +166,19 @@ export default function JobsPage() {
 
   return (
     <Shell>
-      {/* What needs me now. */}
-      <div className="jobs-band" role="group" aria-label="Quick views">
-        {(reviewCount > 0 || view === "review") && (
-          <button type="button" className="card jb-tile review" aria-pressed={view === "review" && !card}
-            onClick={() => pickView("review")}>
-            <span className="n num">{reviewCount}</span>
-            <span className="l">Waiting for my review</span>
-          </button>
-        )}
-        <button type="button" className="card jb-tile" aria-pressed={view === "open" && !card} onClick={() => pickView("open")}>
-          <span className="n num">{viewCount("open") ?? "—"}</span>
-          <span className="l">Open jobs</span>
-        </button>
-      </div>
-
       {/* Admins: the pipeline by stage (CRM feedback DB-01..03). */}
       {me?.authenticated && me.user.is_admin && <PipelineFunnel selected={card} onFilter={setCard} />}
 
       <div className="card jobs-list" style={{ padding: 0 }}>
         {/* The views and the new-instruction button. */}
         <div className="jobs-toolbar">
-          <div className="jt-views" role="tablist" aria-label="Job views">
-            {views.map((v, i) => {
+          <div className="jt-views" role="group" aria-label="Job views">
+            {views.map((v) => {
               const on = view === v.key && !card;
-              const n = viewCount(v.key);
               return (
-                <button key={v.key} type="button" role="tab" aria-selected={on} tabIndex={on || (card && i === 0) ? 0 : -1}
-                  ref={(el) => {
-                    tabRefs.current[i] = el;
-                  }}
-                  className={"jt-view" + (on ? " on" : "")} onClick={() => pickView(v.key)} onKeyDown={(e) => onTabKey(e, i)}>
+                <button key={v.key} type="button" aria-pressed={on} className={"jt-view" + (on ? " on" : "")}
+                  onClick={() => pickView(v.key)}>
                   {v.label}
-                  {n !== undefined && <span className={"jt-count" + (v.key === "review" && n ? " hot" : "")}>{n}</span>}
                 </button>
               );
             })}
@@ -233,15 +196,13 @@ export default function JobsPage() {
 
         {/* Filters, for every role. */}
         <div className="jt-filters">
-          <div className="jt-stages" role="group" aria-label="Stage">
+          <select className="jt-select" aria-label="Stage" value={filters.stage ?? ""}
+            onChange={(e) => set({ stage: e.target.value || undefined })}>
+            <option value="">All stages</option>
             {STAGES.map((s) => (
-              <button key={s.key} type="button" className={"jt-stage" + (filters.stage === s.key ? " on" : "")}
-                aria-pressed={filters.stage === s.key}
-                onClick={() => set({ stage: filters.stage === s.key ? undefined : s.key })}>
-                {s.label}
-              </button>
+              <option key={s.key} value={s.key}>{s.label}</option>
             ))}
-          </div>
+          </select>
           <select className="jt-select" aria-label="Bank" value={filters.bank ?? ""} onChange={(e) => set({ bank: e.target.value || undefined })}>
             <option value="">All banks</option>
             {banks.map((b) => (
@@ -266,8 +227,6 @@ export default function JobsPage() {
             />
           </div>
         </div>
-
-        {activeView?.help && !card && <div className="jt-help">{activeView.help}</div>}
 
         {/* One place for every active filter, with one reset. */}
         {chips.length > 0 && (
