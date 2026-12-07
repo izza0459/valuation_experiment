@@ -16,12 +16,14 @@ class Notification(models.Model):
     RETURNED = "returned"
     SCHEDULED = "scheduled"
     INSPECTED = "inspected"
+    REVIEWER_CHANGED = "reviewer_changed"
     KIND_CHOICES = [
         (ASSIGNED, "Assigned to you"),
         (REVIEW, "Sent to you for review"),
         (RETURNED, "Returned to you"),
         (SCHEDULED, "Inspection booked or moved"),
         (INSPECTED, "Inspection completed"),
+        (REVIEWER_CHANGED, "Peer reviewer changed fields"),
     ]
     # Waiting on the recipient: shown under "Needs action".
     ACTION_KINDS = {REVIEW, RETURNED}
@@ -33,7 +35,8 @@ class Notification(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
     # What the actor wrote (a return's reason), and kind-specific details:
-    # {"role": "valuer"} for an assignment, {"booked_for": iso, "rescheduled": bool}.
+    # {"role": "valuer"} for an assignment, {"booked_for": iso, "rescheduled": bool},
+    # {"fields": [label, ...]} for the peer reviewer's changes.
     comments = models.TextField(blank=True)
     extra = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

@@ -4,8 +4,8 @@
  * The Review & Send tab. It shows only what matters at the job's point:
  *
  *   - Before review: send it to the peer reviewer.
- *   - In review: the report, with "Sign off" and "Return to valuer" for the
- *     assigned reviewer only. Their sign-off is the second signature and
+ *   - In review: the report, with "Approve" and "Return to valuer" for the
+ *     assigned reviewer only. Approving is the second signature and
  *     produces the final report.
  *   - Signed off: download it and send it to the bank (the admin who created
  *     the job).
@@ -161,12 +161,12 @@ export function ReviewPanel({ job, jobId, onSend }: { job: JobDetail; jobId: str
       <div style={{ display: "grid", gap: 18 }}>
         {canSignOff ? (
           <Heading
-            title="Review and sign off"
-            sub="Read the report below. Signing off is the second signature: the final PDF is produced and the job is locked. Or return it to the valuer with your comments."
+            title="Review and approve"
+            sub="Read the report below. Approving gives the second signature: the final PDF is produced and the job is locked. Or return it to the valuer with your comments."
           />
         ) : (
           <Heading
-            title={`Waiting for ${reviewer?.name ?? "the peer reviewer"} to sign off`}
+            title={`Waiting for ${reviewer?.name ?? "the peer reviewer"} to approve`}
             sub={`Only ${who(reviewer) || "the assigned peer reviewer"} can sign it off or return it. The job can't be edited meanwhile.`}
           />
         )}

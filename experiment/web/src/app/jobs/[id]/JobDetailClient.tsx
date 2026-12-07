@@ -266,7 +266,7 @@ export function JobDetailClient({ id }: { id: string }) {
       .sort((a, b) => a.order - b.order)
       .map((t) => ({
         key: t.key,
-        label: t.key === "review" ? "Review & sign off" : t.label,
+        label: t.key === "review" ? "Review & approve" : t.label,
         stage: t.stage as NavStage,
         tab: t,
         within: SHOWN_WITHIN[t.key],

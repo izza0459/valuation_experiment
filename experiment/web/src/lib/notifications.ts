@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "./api";
 
-export type NoteKind = "assigned" | "review" | "returned" | "scheduled" | "inspected";
+export type NoteKind = "assigned" | "review" | "returned" | "scheduled" | "inspected" | "reviewer_changed";
 
 export type Note = {
   id: number;
@@ -9,7 +9,7 @@ export type Note = {
   needs_action: boolean;
   actor: string | null;
   comments: string;
-  extra: { role?: string; booked_for?: string | null; rescheduled?: boolean; reopened?: boolean };
+  extra: { role?: string; booked_for?: string | null; rescheduled?: boolean; reopened?: boolean; fields?: string[] };
   job: { id: number; reference: string; property: string };
   created_at: string;
   read: boolean;
@@ -31,6 +31,7 @@ export const KINDS: { key: NoteKind; label: string; icon: string; tone: string }
   { key: "returned", label: "Returned", icon: "undo-2", tone: "red" },
   { key: "scheduled", label: "Inspection booked", icon: "calendar-check", tone: "amber" },
   { key: "inspected", label: "Inspection done", icon: "circle-check", tone: "green" },
+  { key: "reviewer_changed", label: "Reviewer changes", icon: "pencil", tone: "purple" },
 ];
 export const KIND = Object.fromEntries(KINDS.map((k) => [k.key, k])) as Record<NoteKind, (typeof KINDS)[number]>;
 
@@ -65,6 +66,11 @@ export function describe(n: Note): { who: string | null; what: string } {
     }
     case "inspected":
       return { who: n.actor, what: n.actor ? "completed the inspection; it's ready for valuation" : "The inspection is done; it's ready for valuation" };
+    case "reviewer_changed": {
+      const fields = n.extra.fields ?? [];
+      const list = fields.length > 3 ? `${fields.slice(0, 3).join(", ")} and ${fields.length - 3} more` : fields.join(", ");
+      return { who: n.actor, what: `changed ${list || "fields"} during peer review (for your information)` };
+    }
   }
 }
 

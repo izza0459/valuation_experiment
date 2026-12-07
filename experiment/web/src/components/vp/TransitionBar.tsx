@@ -31,7 +31,7 @@ const REVIEWING = new Set(["peer_review", "approved_signed"]);
 /** The sections a return comment can be about; a chip inserts `[Section] `. */
 const SECTIONS = ["Setup", "Inspection", "Preliminary Check", "Location & Description", "Valuation", "Evidence", "Report wording"];
 
-const SIGN_OFF_LABEL = "Sign and lock report";
+const SIGN_OFF_LABEL = "Approve";
 
 function describe(err: unknown): Failure {
   if (err instanceof ApiError) {
@@ -252,7 +252,7 @@ export function TransitionBar({ job, jobId }: { job: JobDetail; jobId: string })
 
       <Dialog
         open={confirming !== null}
-        title={job.status === "peer_review" ? "Sign and lock this report?" : "Issue this report?"}
+        title={job.status === "peer_review" ? "Approve this report?" : "Issue this report?"}
         subtitle={
           job.status === "peer_review"
             ? undefined
@@ -286,7 +286,7 @@ export function TransitionBar({ job, jobId }: { job: JobDetail; jobId: string })
               <dd style={{ margin: 0 }}>{signer?.name || "Not assigned"}</dd>
             </dl>
             <div style={{ fontSize: 14, color: "var(--text-muted)" }}>
-              Your sign-off is the report&apos;s second signature. The final PDF is produced and the job is locked; changing
+              Approving gives the report its second signature. The final PDF is produced and the job is locked; changing
               anything afterwards means creating a new version.
             </div>
           </div>

@@ -4,6 +4,8 @@
 - Inspection completed: the valuer.
 - Sent for review: the peer reviewer.
 - Returned by the reviewer (or reopened after sign-off): the valuer.
+- The peer reviewer changed fields during review: the valuer, for their
+  information (one unread notification per lead gathers the fields).
 - A lead handed to someone as admin, inspector, valuer or peer reviewer:
   that person.
 
@@ -65,3 +67,19 @@ def on_rebooked(job, actor) -> None:
     """The booked time moved after the inspection was scheduled."""
     _send(job, Notification.SCHEDULED, [job.valuer_id, job.inspected_by_id], actor,
           extra={**_booked(job), "rescheduled": True})
+
+
+def on_reviewer_changed(job, actor, label: str) -> None:
+    """The peer reviewer saved a change during review. The valuer is told; an
+    unread notice about this lead is updated rather than repeated."""
+    for rid in {job.valuer_id, job.registered_valuer_id} - {None, getattr(actor, "pk", None)}:
+        unread = (Notification.objects.filter(recipient_id=rid, job=job, kind=Notification.REVIEWER_CHANGED,
+                                              read_at__isnull=True).order_by("-created_at").first())
+        if unread:
+            fields = list(unread.extra.get("fields") or [])
+            if label not in fields:
+                fields.append(label)
+            unread.extra = {**unread.extra, "fields": fields}
+            unread.save(update_fields=["extra"])
+        else:
+            _send(job, Notification.REVIEWER_CHANGED, [rid], actor, extra={"fields": [label]})

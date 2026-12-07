@@ -119,7 +119,7 @@ export function ReadyToSign({ job, jobId }: { job: JobDetail; jobId: string }) {
       <Row label="Second signature">
         <div>{second?.name || "Not assigned"}</div>
         <div style={muted}>
-          {second?.signed ? `Signed ${formatDate(second.signed_at)}` : "Pending: signing off gives it"}
+          {second?.signed ? `Signed ${formatDate(second.signed_at)}` : "Pending: approving gives it"}
         </div>
       </Row>
 

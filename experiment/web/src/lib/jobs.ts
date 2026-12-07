@@ -59,7 +59,7 @@ export type TabState = {
   read_only_code?: string;
   /** Fields on an otherwise editable tab this user may not change. */
   read_only_fields: string[];
-  /** The peer reviewer, during review: changes here become suggestions. */
+  /** The peer reviewer, during review: changes here are saved and the valuer is told. */
   can_suggest?: boolean;
 };
 
@@ -172,7 +172,8 @@ export type JobDetail = JobListItem & {
 
 export type LeadCheck = { key: string; label: string; ok: boolean };
 
-/** A change the peer reviewer suggests; saved only when the valuer accepts it. */
+/** A change the peer reviewer made during review ("changed": saved at once,
+ * for information), or an earlier suggestion the valuer accepted or declined. */
 export type Suggestion = {
   id: number;
   tab: string;
@@ -187,7 +188,7 @@ export type Suggestion = {
   by: string;
   by_id: number | null;
   at: string;
-  status: "open" | "accepted" | "declined";
+  status: "changed" | "open" | "accepted" | "declined";
   /** The author is reviewing their own valuation (Peer reviewer override), so answers it too. */
   author_answers?: boolean;
   decided_by: string;

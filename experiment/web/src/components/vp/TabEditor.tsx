@@ -51,8 +51,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function TabEditor({ jobId, tab, state, allValues, omit, suggestions, canDecide }: Props) {
   const { data: options, isError: optionsFailed } = useOptions();
   const save = useTabAutosave(jobId, tab.key, state);
-  // The peer reviewer, during review: what they change is sent as a
-  // suggestion, and the valuer's saved values stay as they are.
+  // The peer reviewer, during review: what they change is saved at once and
+  // recorded on the lead (the valuer is told).
   const suggesting = Boolean(state.can_suggest);
   const suggest = useSuggest(jobId, tab.key);
   const open = (suggestions ?? []).filter((s) => s.tab === tab.key && s.status === "open");
@@ -286,14 +286,14 @@ export function TabEditor({ jobId, tab, state, allValues, omit, suggestions, can
         {state.can_edit && <SaveIndicator status={save.status} dirty={save.dirty} onRetry={save.retry} />}
         {suggesting && suggest.status && (
           <span style={{ fontSize: 13, color: suggest.status === "error" ? "var(--text-error)" : "var(--purple-600)" }}>
-            {suggest.status === "saving" ? "Sending suggestion…" : suggest.status === "error" ? "Couldn't send" : "Suggestion sent"}
+            {suggest.status === "saving" ? "Saving…" : suggest.status === "error" ? "Couldn't save" : "Saved · the valuer is told"}
           </span>
         )}
       </div>
 
       {suggesting && (
         <Banner tone="purple" icon="sparkles">
-          You&apos;re reviewing. Anything you change here is sent to the valuer as a suggestion; their saved value stays until they accept it.
+          You&apos;re reviewing. Changes you make here are saved straight away and listed on the lead; the valuer is told. Then Approve or Return to valuer.
         </Banner>
       )}
 
@@ -478,8 +478,8 @@ function CoordinatesField({ id, lat, long, error, onSave }: {
   );
 }
 
-/** The reviewer's edits, each sent as a suggestion shortly after typing
- * stops. A value set back to the saved one withdraws the suggestion. */
+/** The reviewer's edits, each saved shortly after typing stops and recorded
+ * on the lead (the valuer is told). Setting it back undoes the record. */
 function useSuggest(jobId: string, tabKey: string) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<Record<string, unknown>>({});
