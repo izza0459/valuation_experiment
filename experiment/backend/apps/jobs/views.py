@@ -16,6 +16,7 @@ from apps.accounts.permissions import (
     CanCreateJobs,
     IsJobParticipantOrAdmin,
     IsPlatformAdmin,
+    is_platform_admin,
     team_condition,
     visible_jobs,
 )
@@ -123,6 +124,14 @@ def _filtered(queryset, params, user, action, *, apply_view=True):
     # "My jobs" / "My team" / "Awaiting my review" / "Open" / "Lost" views.
     # Lost leads only show under Lost (or when a dashboard card names them).
     view = params.get("view") if apply_view else None
+    # Hidden leads (test leads) are left out of every list; admins see them
+    # under "Hidden". Opening one by its link still works.
+    if action == "list":
+        if view == "hidden":
+            if not is_platform_admin(user):
+                return queryset.none()
+            return queryset.filter(hidden=True)
+        queryset = queryset.filter(hidden=False)
     if view == "lost":
         queryset = queryset.filter(status=JobStatus.LOST)
     elif action == "list" and not ids and not params.get("status"):
@@ -630,7 +639,7 @@ class JobFunnelView(APIView):
             begin, end = dashboard.date_range(params.get("range"), params.get("from"), params.get("to"))
         except ValueError:
             return Response({"code": "validation", "detail": "Dates must be YYYY-MM-DD."}, status=400)
-        jobs = dashboard_jobs(Job.objects.all(), request.user)
+        jobs = dashboard_jobs(Job.objects.filter(hidden=False), request.user)
         stage = params.get("stage")
         if stage:
             if stage not in dict(dashboard.STAGES):
@@ -649,7 +658,7 @@ class DashboardView(APIView):
     def get(self, request):
         from django.contrib.auth import get_user_model
 
-        from apps.accounts.permissions import dashboard_jobs, is_platform_admin
+        from apps.accounts.permissions import dashboard_jobs
 
         from . import dashboard
 
@@ -661,7 +670,7 @@ class DashboardView(APIView):
         person = params.get("person")
         person = int(person) if person and person.isdigit() else None
         user = request.user
-        jobs = dashboard_jobs(Job.objects.all(), user, person)
+        jobs = dashboard_jobs(Job.objects.filter(hidden=False), user, person)
         users = get_user_model().objects.filter(is_active=True)
         if is_platform_admin(user):
             scope = "all"
@@ -694,6 +703,44 @@ class JobCountsView(APIView):
         return Response({"views": views})
 
 
+class JobHideView(APIView):
+    """POST {"ids": [<job id>, ...], "hidden": true | false}: an admin hides
+    leads from the lists, counts and dashboard (test leads), or shows them
+    again. Nothing is deleted. Issued jobs can be hidden too: this flag is
+    not part of the report, so it is set directly rather than through save().
+    Each change is written to the audit log."""
+
+    permission_classes = [IsAuthenticated, IsPlatformAdmin]
+
+    def post(self, request):
+        from django.db import transaction
+        from django.utils import timezone
+
+        from apps.audit.models import AuditLog
+
+        body = request.data if isinstance(request.data, dict) else {}
+        ids, hidden = body.get("ids"), body.get("hidden")
+        if (not isinstance(ids, list) or not ids or len(ids) > 500
+                or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids)):
+            return Response({"code": "bad_request", "detail": "`ids` must be a list of job ids."}, status=400)
+        if not isinstance(hidden, bool):
+            return Response({"code": "bad_request", "detail": "`hidden` must be true or false."}, status=400)
+        with transaction.atomic():
+            jobs = Job.objects.select_for_update().filter(pk__in=ids).exclude(hidden=hidden)
+            changed = list(jobs.values_list("pk", flat=True))
+            jobs.update(
+                hidden=hidden,
+                hidden_by=request.user if hidden else None,
+                hidden_at=timezone.now() if hidden else None,
+            )
+            AuditLog.objects.bulk_create([
+                AuditLog(model_name="Job", object_id=str(pk), job_id=pk, field_name="hidden",
+                         old_value=str(not hidden), new_value=str(hidden), changed_by=request.user)
+                for pk in changed
+            ])
+        return Response({"updated": len(changed), "hidden": hidden})
+
+
 class JobKpiView(APIView):
     """Dashboard KPI strip (design brief S1).
 
@@ -707,7 +754,7 @@ class JobKpiView(APIView):
     def get(self, request):
         from django.utils import timezone
 
-        jobs = visible_jobs(Job.objects.all(), request.user)
+        jobs = visible_jobs(Job.objects.filter(hidden=False), request.user)
         week_ago = timezone.now() - datetime.timedelta(days=7)
         turnaround = self._average_turnaround(jobs.filter(status=JobStatus.ISSUED, issued_at__isnull=False))
 
