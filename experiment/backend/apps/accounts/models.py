@@ -16,6 +16,9 @@ class Role(models.TextChoices):
     # counter-sign) a valuation they are also the valuer on, which is
     # otherwise refused (transitions.review_ready).
     PEER_REVIEW_OVERRIDE = "peer_review_override", "Peer reviewer override"
+    # A permission too: its holder can "view as" test accounts (apps.accounts.view_as)
+    # to try every role from one login.
+    TESTER = "tester", "Tester"
 
 
 class User(AbstractUser):
@@ -40,6 +43,9 @@ class User(AbstractUser):
         max_length=10, blank=True, default="", choices=[(PENDING, "Waiting for access"), (DECLINED, "Declined")]
     )
     access_requested_at = models.DateTimeField(null=True, blank=True)
+    # A made-up person for trying the app in a role (Test Valuer, Test
+    # Inspector...). Testers can view as them; they need no real mailbox.
+    is_test_account = models.BooleanField(default=False)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["username"]

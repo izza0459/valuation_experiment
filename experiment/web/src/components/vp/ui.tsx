@@ -17,6 +17,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Avatar, Icon, Tag, Toast } from "@/design-system";
 import { CLOUDFLARE_LOGOUT, ROLE_LABELS, signOut, useMe } from "@/lib/auth";
 import { Bell } from "./Notifications";
+import { ViewAsBanner, ViewAsPicker } from "./ViewAs";
 
 /* --- small controls ------------------------------------------------ */
 
@@ -547,6 +548,7 @@ export function Shell({ children, bare }: { children: React.ReactNode; bare?: bo
           </nav>
         </div>
         <div className="row topbar-user" style={{ gap: 12, minWidth: 0 }}>
+          {me?.authenticated && <ViewAsPicker me={me} />}
           <Bell />
           <Avatar name={user.name} size={30} />
           <div className="topbar-who" style={{ lineHeight: 1.3, minWidth: 0 }}>
@@ -560,6 +562,7 @@ export function Shell({ children, bare }: { children: React.ReactNode; bare?: bo
           </button>
         </div>
       </header>
+      {me?.authenticated && <ViewAsBanner me={me} />}
       <main style={{ maxWidth: bare ? undefined : 1360, margin: "0 auto", padding: bare ? 0 : "24px 28px 56px" }}>
         {children}
       </main>

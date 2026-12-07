@@ -214,6 +214,16 @@ a:hover {
 .topbar .signout {
   color: #fff;
 }
+.topbar .viewas {
+  color: rgba(255, 255, 255, 0.85);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+.topbar .viewas-select {
+  color: #fff;
+}
+.topbar .viewas-select option {
+  color: var(--text-primary);
+}
 .topbar-who div {
   color: #fff !important;
 }

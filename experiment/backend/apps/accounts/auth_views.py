@@ -25,6 +25,7 @@ from rest_framework.views import APIView
 from . import cloudflare_access
 from .models import User
 from .permissions import can_create_jobs, is_platform_admin
+from .view_as import can_view_as
 
 logger = logging.getLogger(__name__)
 
@@ -93,6 +94,12 @@ class MeView(APIView):
                 return Response({"authenticated": False, "sso_email": email, **(refusal or {})})
             return Response({"authenticated": False})
         body = {"authenticated": True, "user": describe_user(request.user)}
+        real = getattr(request._request, "real_user", None)
+        if real is not None:
+            # Viewing as a test account: the app acts as it, and shows who's really here.
+            body["real_user"] = {"id": real.pk, "name": str(real)}
+        if can_view_as(real or request.user):
+            body["can_view_as"] = True
         if cloudflare_access.enabled():
             # Signing out must end the Cloudflare session too, or the
             # middleware signs them straight back in.

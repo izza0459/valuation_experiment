@@ -31,6 +31,7 @@ type User = {
   team_size: number;
   access_request: "" | "pending" | "declined";
   access_requested_at: string | null;
+  is_test_account: boolean;
 };
 
 const BLANK: Profile = {
@@ -56,7 +57,7 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
   const [search, setSearch] = useState("");
   const [form, setForm] = useState({
     email: "", first_name: "", last_name: "", roles: [] as string[], is_active: true, password: "",
-    manager: "" as string,
+    manager: "" as string, is_test_account: false,
   });
   const [profile, setProfile] = useState<Profile>(BLANK);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -65,7 +66,8 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
     setEditing(user);
     setErrors({});
     if (user === "new") {
-      setForm({ email: "", first_name: "", last_name: "", roles: [], is_active: true, password: "", manager: "" });
+      setForm({ email: "", first_name: "", last_name: "", roles: [], is_active: true, password: "", manager: "",
+        is_test_account: false });
       setProfile(BLANK);
     } else {
       // Opening someone waiting for access is approving them.
@@ -79,6 +81,7 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
     const body: Record<string, unknown> = {
       email: form.email, first_name: form.first_name, last_name: form.last_name,
       roles: form.roles, is_active: form.is_active, manager: form.manager ? Number(form.manager) : null,
+      is_test_account: form.is_test_account,
     };
     if (form.password) body.password = form.password;
     const hasProfile = Object.values(profile).some((v) => v);
@@ -158,7 +161,10 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
           columns={[
             { key: "name", label: "Name", render: (u: User) => (
               <div>
-                <div>{u.name}</div>
+                <div className="row" style={{ gap: 6 }}>
+                  {u.name}
+                  {u.is_test_account && <Tag tone="purple">Test account</Tag>}
+                </div>
                 <div style={muted}>{u.email}</div>
               </div>
             ) },
@@ -203,7 +209,8 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
           <F label="Last name" error={errors.last_name}>
             <Input invalid={Boolean(errors.last_name)} value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} />
           </F>
-          <F label="Email" span={2} error={errors.email}>
+          <F label="Email" span={2} error={errors.email} optional={form.is_test_account}
+            helper={form.is_test_account ? "Leave blank for a test account: one is made up." : undefined}>
             <Input type="email" invalid={Boolean(errors.email)} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           </F>
           <F label="Roles" error={errors.roles} helper="Default roles. What someone does on a given job is set on the job itself.">
@@ -233,6 +240,10 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
           </F>
           <F label="Account" span={2}>
             <Toggle on={form.is_active} onChange={(v) => setForm({ ...form, is_active: v })} label={form.is_active ? "Active" : "Inactive (can't sign in)"} />
+          </F>
+          <F label="Test account" span={2} helper="A made-up person for trying the app in a role. People with the Tester role can view as them from the top bar.">
+            <Toggle on={form.is_test_account} onChange={(v) => setForm({ ...form, is_test_account: v })}
+              label={form.is_test_account ? "Test account" : "Real person"} />
           </F>
         </Grid>
 
