@@ -16,13 +16,14 @@ import { PipelineFunnel, type CardFilter } from "@/components/vp/PipelineFunnel"
 import { formatDateTime } from "@/components/vp/format";
 import { useMe } from "@/lib/auth";
 import { useOptions } from "@/lib/options";
-import { useJobs, type JobFilters, type JobListItem } from "@/lib/jobs";
+import { useQueryClient } from "@tanstack/react-query";
+import { setJobsHidden, useJobs, type JobFilters, type JobListItem } from "@/lib/jobs";
 
 const PAGE_SIZE = 25;
 
 type ViewKey = NonNullable<JobFilters["view"]>;
 
-const VIEWS: { key: ViewKey; label: string; managers?: boolean }[] = [
+const VIEWS: { key: ViewKey; label: string; managers?: boolean; admins?: boolean }[] = [
   { key: "all", label: "All" },
   { key: "mine", label: "My jobs" },
   // Managers: their own and everyone below them.
@@ -30,6 +31,8 @@ const VIEWS: { key: ViewKey; label: string; managers?: boolean }[] = [
   // "Awaiting review", as in the design: short enough for a phone.
   { key: "review", label: "Awaiting review" },
   { key: "lost", label: "Lost" },
+  // Admins: test leads hidden from every list, count and the dashboard.
+  { key: "hidden", label: "Hidden", admins: true },
 ];
 
 /** The list API's `stage` values (tabs.STAGE_FOR_STATUS). */
@@ -88,17 +91,46 @@ export default function JobsPage() {
 
   const rows = page?.results ?? [];
   const isManager = me?.authenticated ? Boolean(me.user.is_manager) : false;
-  const views = VIEWS.filter((v) => !v.managers || isManager);
+  const isAdmin = me?.authenticated ? Boolean(me.user.is_admin) : false;
+  const views = VIEWS.filter((v) => (!v.managers || isManager) && (!v.admins || isAdmin));
   const view = filters.view ?? "all";
   const pageNo = filters.page ?? 1;
+  // Admins tick leads to hide (or, under Hidden, show again). The ticks
+  // cover the rows on screen, so they clear whenever the rows change.
+  const qc = useQueryClient();
+  const [selected, setSelected] = useState<number[]>([]);
+  const [hiding, setHiding] = useState(false);
+  const [hideNote, setHideNote] = useState<{ ids: number[]; hidden: boolean } | null>(null);
+  const [hideError, setHideError] = useState<string | null>(null);
+  const toggle = (id: number) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  const applyHidden = async (ids: number[], hidden: boolean) => {
+    setHiding(true);
+    setHideError(null);
+    try {
+      await setJobsHidden(ids, hidden);
+      setSelected([]);
+      setHideNote({ ids, hidden });
+      await qc.invalidateQueries();
+    } catch {
+      setHideError(hidden ? "Couldn't hide the leads. Try again." : "Couldn't show the leads again. Try again.");
+    } finally {
+      setHiding(false);
+    }
+  };
+
   // Any filter, view, sort change goes back to page 1.
-  const set = (patch: Partial<JobFilters>) => setFilters((f) => ({ ...f, page: 1, ...patch }));
+  const set = (patch: Partial<JobFilters>) => {
+    setSelected([]);
+    setFilters((f) => ({ ...f, page: 1, ...patch }));
+  };
   const pickView = (k: ViewKey) => {
     setCard(null);
+    setHideNote(null);
     set({ view: k });
   };
   const clearFilters = () => {
     setCard(null);
+    setSelected([]);
     setFilters((f) => ({ view: "all", page: 1, ordering: f.ordering }));
   };
   const hasFilters = Boolean(view !== "all" || filters.stage || filters.bank || filters.valuer || filters.q || card);
@@ -246,6 +278,38 @@ export default function JobsPage() {
           </div>
         )}
 
+        {view === "hidden" && !card && (
+          <div className="jt-note">Hidden leads don&apos;t show in any list, count or the dashboard. Nothing is deleted.</div>
+        )}
+        {isAdmin && (selected.length > 0 || hideNote || hideError) && (
+          <div className="jt-bulk" role="status">
+            {selected.length > 0 ? (
+              <>
+                <b>{selected.length} selected</b>
+                <Button size="sm" variant={view === "hidden" ? "primary" : "outline"} disabled={hiding}
+                  icon={<Icon name={view === "hidden" ? "eye" : "eye-off"} size={16} />}
+                  onClick={() => applyHidden(selected, view !== "hidden")}>
+                  {view === "hidden" ? "Show in lists again" : "Hide from lists"}
+                </Button>
+                <button type="button" className="jt-clear" onClick={() => setSelected([])}>Clear selection</button>
+              </>
+            ) : hideError ? (
+              <span style={{ color: "var(--text-error)" }}>{hideError}</span>
+            ) : hideNote ? (
+              <>
+                <span>
+                  {hideNote.ids.length} {hideNote.ids.length === 1 ? "lead" : "leads"}{" "}
+                  {hideNote.hidden ? "hidden. Find them under Hidden." : "back in the lists."}
+                </span>
+                <button type="button" className="jt-clear" disabled={hiding}
+                  onClick={() => applyHidden(hideNote.ids, !hideNote.hidden)}>
+                  Undo
+                </button>
+              </>
+            ) : null}
+          </div>
+        )}
+
         {isLoading ? (
           <div style={{ padding: 24 }}>
             {[...Array(6)].map((_, i) => (
@@ -296,7 +360,21 @@ export default function JobsPage() {
               <table>
                 <thead>
                   <tr>
-                    {sortHead("ref", "Job ref")}
+                    {isAdmin ? (
+                      <th aria-sort={ariaSort("ref")}>
+                        <span className="jl-refhead">
+                          <input type="checkbox" className="jl-check" aria-label="Select every lead on this page"
+                            checked={rows.length > 0 && rows.every((r) => selected.includes(r.id))}
+                            onChange={(e) => setSelected(e.target.checked ? rows.map((r) => r.id) : [])} />
+                          <button type="button" className="jl-sort" onClick={() => cycleSort("ref")} title="Sort by job ref">
+                            Job ref
+                            <span aria-hidden="true">{sortKey !== "ref" ? "↕" : sortDir === "asc" ? "▲" : "▼"}</span>
+                          </button>
+                        </span>
+                      </th>
+                    ) : (
+                      sortHead("ref", "Job ref")
+                    )}
                     <th>Property</th>
                     <th>Bank ref</th>
                     {sortHead("stage", "Stage")}
@@ -311,6 +389,11 @@ export default function JobsPage() {
                       className={preview === j.id ? "on" : undefined}
                       onClick={() => setPreview(j.id)} onKeyDown={(e) => onRowKey(e, j.id)}>
                       <td>
+                        {isAdmin && (
+                          <input type="checkbox" className="jl-check" aria-label={`Select ${j.bayut_internal_reference_no}`}
+                            checked={selected.includes(j.id)} onChange={() => toggle(j.id)}
+                            onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()} />
+                        )}
                         <Link href={`/jobs/${j.id}`} className="jl-ref num" onClick={(e) => e.stopPropagation()}
                           onKeyDown={(e) => e.stopPropagation()}>
                           {j.bayut_internal_reference_no}
@@ -360,10 +443,10 @@ export default function JobsPage() {
               Showing <b>{start}</b>–<b>{end}</b> of <b>{count}</b>
             </span>
             <div className="jl-pager">
-              <button type="button" className="jl-page" disabled={pageNo <= 1} onClick={() => setFilters((f) => ({ ...f, page: pageNo - 1 }))}>
+              <button type="button" className="jl-page" disabled={pageNo <= 1} onClick={() => { setSelected([]); setFilters((f) => ({ ...f, page: pageNo - 1 })); }}>
                 Previous
               </button>
-              <button type="button" className="jl-page" disabled={!page.next} onClick={() => setFilters((f) => ({ ...f, page: pageNo + 1 }))}>
+              <button type="button" className="jl-page" disabled={!page.next} onClick={() => { setSelected([]); setFilters((f) => ({ ...f, page: pageNo + 1 })); }}>
                 Next
               </button>
             </div>

@@ -78,7 +78,7 @@ class JobListSerializer(serializers.ModelSerializer):
             "property_label", "location_line", "property_type", "valuer_name", "purpose",
             "status", "status_label", "progress", "version", "is_locked",
             "date_time_request_received", "created_at", "updated_at", "inspection_booked_at",
-            "reviewer_changes_to_accept", "stage_entered_at",
+            "reviewer_changes_to_accept", "stage_entered_at", "hidden",
         ]
 
     def get_reviewer_changes_to_accept(self, job) -> int:

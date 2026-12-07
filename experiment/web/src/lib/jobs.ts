@@ -27,6 +27,8 @@ export type JobListItem = {
   reviewer_changes_to_accept?: number;
   /** When the job entered its current status (list API). */
   stage_entered_at?: string | null;
+  /** Hidden from the lists and dashboard (a test lead); never deleted. */
+  hidden?: boolean;
 };
 
 /** A call made to book the inspection (Scheduling stage). */
@@ -226,7 +228,7 @@ export type Paginated<T> = {
 };
 
 export type JobFilters = {
-  view?: "all" | "open" | "mine" | "team" | "review" | "lost";
+  view?: "all" | "open" | "mine" | "team" | "review" | "lost" | "hidden";
   status?: string;
   bank?: string;
   valuer?: string;
@@ -255,6 +257,14 @@ export function useJobs(filters: JobFilters = {}) {
     queryKey: ["jobs", filters],
     queryFn: () => apiFetch<Paginated<JobListItem>>(`/api/jobs/${toQueryString(filters)}`),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** Admins: hide leads from the lists, counts and dashboard, or show them again. */
+export function setJobsHidden(ids: number[], hidden: boolean) {
+  return apiFetch<{ updated: number; hidden: boolean }>("/api/jobs/hide/", {
+    method: "POST",
+    body: JSON.stringify({ ids, hidden }),
   });
 }
 

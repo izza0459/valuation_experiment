@@ -1569,3 +1569,14 @@
   background: var(--surface-card); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16); cursor: pointer; font: inherit; font-size: 14px;
   color: var(--text-primary); }
 @media (max-width: 640px) { .access-chip { right: 16px; bottom: 84px; } }
+
+/* Jobs list: admins hide test leads (tick, then "Hide from lists"). */
+.jt-note { padding: 8px 16px; font-size: 13px; color: var(--text-muted); border-bottom: 1px solid var(--border-divider); }
+.jt-bulk { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 16px; font-size: 14px;
+  background: var(--surface-subtle); border-bottom: 1px solid var(--border-divider); }
+.jl-refhead { display: inline-flex; align-items: center; gap: 8px; }
+.jl-check { width: 16px; height: 16px; margin: 0 8px 0 0; vertical-align: middle; accent-color: var(--accent); cursor: pointer; }
+.jl-refhead .jl-check { margin: 0; }
+@media (pointer: coarse) {
+  .jl-check { width: 22px; height: 22px; }
+}

@@ -299,6 +299,14 @@ class Job(SoftDeleteModel):
     )
     lost_at = models.DateTimeField(null=True, blank=True)
 
+    # Hidden from the lists, counts and dashboard (test leads). Nothing is
+    # deleted; an admin can unhide it, and it still opens by its link.
+    hidden = models.BooleanField(default=False, db_index=True)
+    hidden_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    hidden_at = models.DateTimeField(null=True, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     inspection_scheduled_at = models.DateTimeField(null=True, blank=True)
@@ -444,7 +452,7 @@ class Job(SoftDeleteModel):
             return []
         root = self.reference_root
         recent = (
-            Job.objects.filter(created_at__gte=timezone.now() - timedelta(days=365))
+            Job.objects.filter(created_at__gte=timezone.now() - timedelta(days=365), hidden=False)
             .exclude(pk=self.pk)
             .exclude(Q(bayut_internal_reference_no=root) | Q(bayut_internal_reference_no__startswith=f"{root}-v"))
             .exclude(property_id=self.property_id)

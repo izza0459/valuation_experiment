@@ -43,7 +43,7 @@ import { LostDialog } from "@/components/vp/LostDialog";
 import { RightPanel } from "@/components/vp/RightPanel";
 import { TabEditor } from "@/components/vp/TabEditor";
 import { useFieldConfig, type TabDef } from "@/lib/fieldConfig";
-import { buildTabValues, useJob, type CallAttempt, type JobDetail } from "@/lib/jobs";
+import { buildTabValues, setJobsHidden, useJob, type CallAttempt, type JobDetail } from "@/lib/jobs";
 import { formatDateTime } from "@/components/vp/format";
 import { useMe } from "@/lib/auth";
 import { useIsDesktop, useLeadPanelHidden } from "@/lib/useLeadPanel";
@@ -204,6 +204,22 @@ export function JobDetailClient({ id }: { id: string }) {
   // The include-in-report step, and where to go once it is saved.
   const [reportStep, setReportStep] = useState<string | null>(null);
   const [losing, setLosing] = useState(false);
+  // Admins hide a test lead from the lists and dashboard (never deleted).
+  const [hidingLead, setHidingLead] = useState(false);
+  const [hideFailed, setHideFailed] = useState(false);
+  const setLeadHidden = async (hidden: boolean) => {
+    if (!job) return;
+    setHidingLead(true);
+    setHideFailed(false);
+    try {
+      await setJobsHidden([job.id], hidden);
+      await qc.invalidateQueries();
+    } catch {
+      setHideFailed(true);
+    } finally {
+      setHidingLead(false);
+    }
+  };
   const [reassigning, setReassigning] = useState(false);
   const desktop = useIsDesktop();
   const [panelHidden, setPanelHidden] = useLeadPanelHidden();
@@ -521,6 +537,12 @@ export function JobDetailClient({ id }: { id: string }) {
                 <span className="hide-app">Mark as lost</span>
               </button>
             )}
+            {me?.authenticated && me.user.is_admin && !job.hidden && (
+              <Button variant="ghost" size="sm" icon={<Icon name="eye-off" size={16} />} disabled={hidingLead}
+                onClick={() => setLeadHidden(true)} aria-label="Hide from lists" title="Hide this lead from the lists and dashboard (a test lead). Nothing is deleted.">
+                <span className="hide-app">Hide</span>
+              </Button>
+            )}
             {job.can_reassign && !showPanel && (
               <Button variant="outline" size="sm" icon={<Icon name="user-round-pen" size={16} />} onClick={() => setReassigning(true)}
                 aria-label="Reassign lead">
@@ -601,6 +623,19 @@ export function JobDetailClient({ id }: { id: string }) {
         </div>
       )}
 
+      {(job.hidden || hideFailed) && (
+        <Banner tone={hideFailed ? "red" : "purple"} icon="eye-off"
+          right={job.hidden && me?.authenticated && me.user.is_admin ? (
+            <Button size="sm" variant="outline" icon={<Icon name="eye" size={16} />} disabled={hidingLead}
+              onClick={() => setLeadHidden(false)}>
+              Show in lists again
+            </Button>
+          ) : undefined}>
+          {hideFailed
+            ? "Couldn't change whether this lead is hidden. Try again."
+            : "This lead is hidden: it doesn't show in any list, count or the dashboard. Nothing is deleted."}
+        </Banner>
+      )}
       {job.lost && (
         <Banner tone="red" icon="circle-x">
           <b style={{ fontWeight: 500 }}>Lost at {job.lost.stage}: {job.lost.reason}.</b>
