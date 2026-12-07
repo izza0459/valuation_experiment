@@ -1486,6 +1486,8 @@
 .doc-pdf { height: 480px; }
 @media (pointer: coarse) {
   .pdfv-btn, .pdfv-zoom, .pdfv-retry { min-height: 44px; height: 44px; min-width: 44px; }
+}
+
 /* --- Sign-in: one centred card for every state (form, SSO check, signing in). --- */
 .login-shell { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
 .login-card { width: 380px; max-width: 100%; padding: 32px !important; }
