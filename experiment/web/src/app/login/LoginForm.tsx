@@ -148,87 +148,111 @@ export function LoginForm() {
   }
 
   if (leaving || signedIn) {
-    // Nothing to sign in to: just a quiet page while the app opens.
-    return <main aria-busy="true" style={{ minHeight: "100vh" }} />;
+    // Nothing to sign in to: the same card while the app opens, so the page
+    // doesn't flash blank.
+    return (
+      <LoginShell>
+        <div role="status" className="login-status">Signing you in…</div>
+      </LoginShell>
+    );
   }
 
   if (sso) {
     return (
-      <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
-        <div className="card" style={{ width: 380, maxWidth: "100%", padding: 32 }}>
-          <div style={{ fontSize: 24, fontWeight: 500, marginBottom: 4 }}>
-            Bayut <span style={{ color: "var(--brand-red)" }}>valuations</span>
-          </div>
-          {sso.checking && !error ? (
-            <div role="status" style={{ color: "var(--text-muted)", fontSize: 14 }}>Signing you in…</div>
-          ) : (
-            <div role="alert" style={{ color: "var(--text-error)", fontSize: 14, marginTop: 12 }}>
-              {error ?? sso.message}
-            </div>
-          )}
-        </div>
-      </main>
+      <LoginShell>
+        {sso.checking && !error ? (
+          <div role="status" className="login-status">Signing you in…</div>
+        ) : (
+          <>
+            <div role="alert" className="login-error">{error ?? sso.message}</div>
+            <Button block style={{ marginTop: 18 }} onClick={() => window.location.reload()}>
+              Try again
+            </Button>
+          </>
+        )}
+      </LoginShell>
     );
   }
 
   return (
-    <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24 }}>
-      <form onSubmit={submit} className="card" style={{ width: 380, maxWidth: "100%", padding: 32 }}>
-        <div style={{ fontSize: 24, fontWeight: 500, marginBottom: 4 }}>
-          Bayut <span style={{ color: "var(--brand-red)" }}>valuations</span>
+    <LoginShell onSubmit={submit}>
+      {googleId && (
+        <>
+          {/* 316px = the card's 380px less its 32px padding on each side (Google sizes the button in pixels). */}
+          <div ref={googleBox} className="login-google" />
+          <div className="login-divider">
+            <span />
+            or sign in with email
+            <span />
+          </div>
+        </>
+      )}
+
+      <label htmlFor="login-email" className="login-label">Email</label>
+      <Input
+        id="login-email"
+        type="email"
+        autoComplete="username"
+        autoFocus
+        required
+        value={email}
+        invalid={Boolean(error)}
+        aria-describedby={error ? "login-error" : undefined}
+        onChange={(e) => setEmail(e.target.value)}
+      />
+
+      <label htmlFor="login-password" className="login-label login-label--next">Password</label>
+      <Input
+        id="login-password"
+        type="password"
+        autoComplete="current-password"
+        required
+        value={password}
+        invalid={Boolean(error)}
+        aria-describedby={error ? "login-error" : undefined}
+        onChange={(e) => setPassword(e.target.value)}
+      />
+
+      {waking && !error && (
+        <div role="status" className="login-note">
+          The server was asleep and is starting up. This can take up to a minute. We&apos;ll sign you in when
+          it&apos;s ready.
         </div>
-        <div style={{ color: "var(--text-muted)", fontSize: 14, marginBottom: 24 }}>Sign in to continue</div>
+      )}
+      {error && (
+        <div role="alert" id="login-error" className="login-error">
+          {error}
+        </div>
+      )}
 
-        {googleId && (
-          <>
-            <div ref={googleBox} style={{ minHeight: 44, display: "flex", justifyContent: "center" }} />
-            <div className="row" style={{ gap: 10, margin: "18px 0", color: "var(--text-muted)", fontSize: 13 }}>
-              <span style={{ flex: 1, height: 1, background: "var(--border-divider)" }} />
-              or with a password
-              <span style={{ flex: 1, height: 1, background: "var(--border-divider)" }} />
-            </div>
-          </>
-        )}
+      <Button type="submit" block disabled={busy || !email || !password} style={{ marginTop: 22 }}>
+        {waking ? "Starting the server…" : busy ? "Signing in…" : "Sign in"}
+      </Button>
+    </LoginShell>
+  );
+}
 
-        <label style={{ display: "block", fontSize: 14, color: "var(--text-secondary)", marginBottom: 6 }}>Email</label>
-        <Input
-          type="email"
-          autoComplete="username"
-          autoFocus
-          required
-          value={email}
-          invalid={Boolean(error)}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-
-        <label style={{ display: "block", fontSize: 14, color: "var(--text-secondary)", margin: "16px 0 6px" }}>
-          Password
-        </label>
-        <Input
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          invalid={Boolean(error)}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-
-        {waking && !error && (
-          <div role="status" style={{ color: "var(--text-muted)", fontSize: 13, marginTop: 12 }}>
-            The server was asleep and is starting up. This can take up to a minute; you&apos;ll be signed in
-            automatically.
-          </div>
-        )}
-        {error && (
-          <div role="alert" style={{ color: "var(--text-error)", fontSize: 14, marginTop: 12 }}>
-            {error}
-          </div>
-        )}
-
-        <Button type="submit" block disabled={busy || !email || !password} style={{ marginTop: 22 }}>
-          {waking ? "Starting the server…" : busy ? "Signing in…" : "Sign in"}
-        </Button>
-      </form>
+/** The centred card every sign-in state sits in: brand, then what this is. */
+function LoginShell({ children, onSubmit }: { children: React.ReactNode; onSubmit?: (e: React.FormEvent) => void }) {
+  const inner = (
+    <>
+      <div className="login-brand">
+        {/* eslint-disable-next-line @next/next/no-img-element -- small static logo */}
+        <img src="/bayut-icon.svg" alt="" className="login-logo" />
+        <span className="login-word">bayut</span>
+        <span className="login-name">Valuations</span>
+      </div>
+      <p className="login-tagline">Property valuations for bank instructions</p>
+      {children}
+    </>
+  );
+  return (
+    <main className="login-shell">
+      {onSubmit ? (
+        <form onSubmit={onSubmit} className="card login-card">{inner}</form>
+      ) : (
+        <div className="card login-card">{inner}</div>
+      )}
     </main>
   );
 }

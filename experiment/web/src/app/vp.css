@@ -1485,4 +1485,27 @@
 .doc-pdf { height: 480px; }
 @media (pointer: coarse) {
   .pdfv-btn, .pdfv-zoom, .pdfv-retry { min-height: 44px; height: 44px; min-width: 44px; }
+/* --- Sign-in: one centred card for every state (form, SSO check, signing in). --- */
+.login-shell { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+.login-card { width: 380px; max-width: 100%; padding: 32px !important; }
+.login-brand { display: flex; align-items: center; gap: 8px; }
+.login-logo { height: 32px; display: block; }
+.login-word { font-size: 24px; font-weight: 900; letter-spacing: -0.02em; color: var(--accent); margin-left: -2px; }
+.login-name { font-size: 18px; font-weight: 700; color: var(--text-primary); padding-left: 12px; border-left: 1px solid var(--border-subtle); }
+.login-tagline { margin: 10px 0 24px; font-size: 14px; color: var(--text-muted); }
+.login-google { min-height: 44px; display: flex; justify-content: center; }
+.login-divider { display: flex; align-items: center; gap: 10px; margin: 18px 0; font-size: 13px; color: var(--text-muted); }
+.login-divider span { flex: 1; height: 1px; background: var(--border-divider); }
+.login-label { display: block; margin-bottom: 6px; font-size: 14px; color: var(--text-secondary); }
+.login-label--next { margin-top: 16px; }
+.login-error { margin-top: 12px; font-size: 14px; color: var(--text-error); }
+.login-status { font-size: 14px; color: var(--text-muted); }
+.login-note {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--blue-50);
+  color: var(--text-secondary);
+  font-size: 14px;
+  line-height: 1.45;
 }
