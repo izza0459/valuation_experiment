@@ -57,6 +57,63 @@
   padding-left: 12px;
   border-left: 1px solid var(--border-subtle);
 }
+/* View as a test account (ViewAs.tsx). */
+.viewas {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.viewas-label {
+  font-weight: 500;
+}
+.viewas-select {
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  max-width: 220px;
+  cursor: pointer;
+}
+.viewas-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 28px;
+  background: var(--purple-50, #f5f0ff);
+  border-bottom: 1px solid var(--purple-200, #ddd0fb);
+  color: var(--purple-700, #5b2bb5);
+  font-size: 14px;
+}
+.viewas-back {
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: var(--surface-card);
+  padding: 4px 12px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+}
+@media (max-width: 760px) {
+  .viewas-label {
+    display: none;
+  }
+  .viewas-select {
+    max-width: 120px;
+  }
+}
+
 .signout {
   border: 0;
   background: none;

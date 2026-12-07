@@ -19,6 +19,10 @@ export type Me =
       authenticated: true;
       /** Signed in through Cloudflare Access: sign-out goes through it. */
       cloudflare_sso?: boolean;
+      /** Holds the Tester role: may view as test accounts. */
+      can_view_as?: boolean;
+      /** Viewing as a test account: who is really signed in. */
+      real_user?: { id: number; name: string };
       user: { id: number; name: string; email: string; roles: string[]; is_admin: boolean;
         /** Ops and platform admins take instructions in. */
         can_create_jobs?: boolean;
@@ -76,4 +80,19 @@ export const ROLE_LABELS: Record<string, string> = {
   peer_reviewer: "Peer reviewer",
   counter_signatory: "Counter-signatory",
   peer_review_override: "Peer reviewer override",
+  tester: "Tester",
 };
+
+export type TestAccount = { id: number; name: string; roles: string[] };
+
+/** The test accounts a tester can view as (backend/apps/accounts/view_as.py). */
+export function getTestAccounts() {
+  return apiFetch<{ current: number | null; accounts: TestAccount[] }>("/api/auth/view-as/");
+}
+
+/** View as a test account, or `null` to go back to yourself. */
+export function setViewAs(userId: number | null) {
+  return apiFetch<{ current: number | null }>("/api/auth/view-as/", {
+    method: "POST", body: JSON.stringify({ user_id: userId }),
+  });
+}

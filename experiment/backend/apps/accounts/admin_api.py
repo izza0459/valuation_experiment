@@ -46,6 +46,8 @@ class UserAdminSerializer(serializers.ModelSerializer):
     manager = serializers.PrimaryKeyRelatedField(queryset=User.objects.all(), allow_null=True, required=False)
     manager_name = serializers.SerializerMethodField()
     team_size = serializers.SerializerMethodField()
+    # A test account needs no real mailbox: left blank, one is made up.
+    email = serializers.EmailField(required=False, allow_blank=True)
 
     class Meta:
         model = User
@@ -53,6 +55,7 @@ class UserAdminSerializer(serializers.ModelSerializer):
             "id", "email", "first_name", "last_name", "name", "roles", "is_active",
             "password", "valuer_profile", "licence", "last_login",
             "manager", "manager_name", "team_size", "access_request", "access_requested_at",
+            "is_test_account",
         ]
         read_only_fields = ["last_login", "access_requested_at"]
 
@@ -72,6 +75,8 @@ class UserAdminSerializer(serializers.ModelSerializer):
 
     def validate_email(self, value):
         value = value.strip().lower()
+        if not value:
+            return value  # validate(): required unless a test account
         clash = User.objects.filter(email__iexact=value)
         if self.instance is not None:
             clash = clash.exclude(pk=self.instance.pk)
@@ -98,6 +103,12 @@ class UserAdminSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         me = self.context["request"].user
+        is_test = attrs.get("is_test_account", getattr(self.instance, "is_test_account", False))
+        email = attrs.get("email", getattr(self.instance, "email", ""))
+        if not email:
+            if not is_test:
+                raise serializers.ValidationError({"email": "Enter their email."})
+            attrs["email"] = self._made_up_email(attrs)
         if self.instance is not None and self.instance.pk == me.pk:
             # Locking yourself out would leave nobody able to undo it.
             if attrs.get("is_active") is False:
@@ -105,6 +116,18 @@ class UserAdminSerializer(serializers.ModelSerializer):
             if "roles" in attrs and Role.ADMIN not in attrs["roles"] and not (me.is_staff or me.is_superuser):
                 raise serializers.ValidationError({"roles": "You can't remove your own admin role."})
         return attrs
+
+    def _made_up_email(self, attrs) -> str:
+        """test-<name>@test.invalid: never a real mailbox (.invalid is reserved),
+        so the account can't sign in by itself; testers view as it."""
+        first = attrs.get("first_name", getattr(self.instance, "first_name", ""))
+        last = attrs.get("last_name", getattr(self.instance, "last_name", ""))
+        slug = "-".join("".join(c for c in part.lower() if c.isalnum()) for part in (first, last) if part) or "user"
+        email, n = f"test-{slug}@test.invalid", 1
+        while User.objects.filter(email__iexact=email).exclude(pk=getattr(self.instance, "pk", None)).exists():
+            n += 1
+            email = f"test-{slug}-{n}@test.invalid"
+        return email
 
     # --- writes ---------------------------------------------------------------
 
