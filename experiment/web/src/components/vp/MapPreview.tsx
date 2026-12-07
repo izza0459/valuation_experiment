@@ -35,7 +35,7 @@ export function MapPreview({ latitude, longitude }: { latitude: unknown; longitu
       {known ? (
         <>
           <PinMap lat={lat} lon={lon} />
-          <div className="row wrap" style={{ justifyContent: "space-between", gap: 8, marginTop: 6, fontSize: 12.5, color: "var(--text-muted)" }}>
+          <div className="row wrap" style={{ justifyContent: "space-between", gap: 8, marginTop: 6, fontSize: 13, color: "var(--text-muted)" }}>
             <span className="num">{lat}, {lon}</span>
             <a href={`https://www.google.com/maps?q=${lat},${lon}`} target="_blank" rel="noopener noreferrer"
               style={{ color: "var(--accent)", textDecoration: "none" }}>

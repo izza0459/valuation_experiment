@@ -39,7 +39,7 @@ export function CoiCard({ jobId }: { jobId: string }) {
                 <Link key={m.id} href={`/jobs/${m.id}`} target="_blank" className="coi-match" style={{ minHeight: 44 }}>
                   <span style={{ minWidth: 0 }}>
                     <b className="num">{m.ref}</b> · {m.property}
-                    <span style={{ display: "block", fontSize: 12.5, color: "var(--text-muted)" }}>
+                    <span style={{ display: "block", fontSize: 13, color: "var(--text-muted)" }}>
                       {m.why[0].toUpperCase() + m.why.slice(1)} · {formatDate(m.created_at)} · {m.status}
                     </span>
                   </span>
@@ -49,7 +49,7 @@ export function CoiCard({ jobId }: { jobId: string }) {
             </div>
           )}
           {coi.confirmed_at && (
-            <div className="row" style={{ gap: 6, fontSize: 12.5, color: "var(--text-muted)", marginTop: 10 }}>
+            <div className="row" style={{ gap: 6, fontSize: 13, color: "var(--text-muted)", marginTop: 10 }}>
               <Icon name="user-check" size={14} />
               Answered {coi.result === "yes" ? "Yes" : coi.result === "no" ? "No" : ""} by {coi.confirmed_by},{" "}
               {formatDateTime(coi.confirmed_at)}

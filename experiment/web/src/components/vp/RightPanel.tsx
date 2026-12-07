@@ -153,7 +153,7 @@ function Overview({ jobId }: { jobId: string }) {
           {run ? `${aed(run.suggested_value)}` : ""}
         </Row>
         {run && (
-          <div className="row" style={{ justifyContent: "space-between", fontSize: 12.5, color: "var(--text-muted)" }}>
+          <div className="row" style={{ justifyContent: "space-between", fontSize: 13, color: "var(--text-muted)" }}>
             <span>{aed(run.low_value)} – {aed(run.high_value)}</span>
             <Conf l={(run.confidence[0].toUpperCase() + run.confidence.slice(1)) as "High" | "Medium" | "Low"} />
           </div>
@@ -189,9 +189,9 @@ function Activity({ jobId }: { jobId: string }) {
           <li key={n} className={`tl-${i.kind}`}>
             <span className="tl-dot" />
             <div style={{ fontSize: 14, fontWeight: 500 }}>{i.title}</div>
-            {i.detail && <div style={{ fontSize: 13.5, whiteSpace: "pre-wrap", marginTop: 2 }}>{i.detail}</div>}
+            {i.detail && <div style={{ fontSize: 14, whiteSpace: "pre-wrap", marginTop: 2 }}>{i.detail}</div>}
             {(i.kind === "edit" || i.kind === "assign" || i.kind === "suggest") && (i.old !== undefined || i.new !== undefined) && (
-              <div style={{ fontSize: 12.5, color: "var(--text-secondary)", marginTop: 2, wordBreak: "break-word" }}>
+              <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 2, wordBreak: "break-word" }}>
                 {short(i.old) || "(empty)"} → {short(i.new) || "(empty)"}
               </div>
             )}
@@ -241,10 +241,10 @@ function Documents({ jobId }: { jobId: string }) {
               <img src={apiUrl(d.thumb_url)} alt="" className="doc-thumb" loading="lazy" />
               <span style={{ minWidth: 0, display: "grid", gap: 2 }}>
                 <span className="row" style={{ gap: 6 }}>
-                  <b className="one-line" style={{ fontWeight: 600, fontSize: 13.5 }}>{typeLabel(d.doc_type)}</b>
+                  <b className="one-line" style={{ fontWeight: 600, fontSize: 14 }}>{typeLabel(d.doc_type)}</b>
                   {withInstruction(d) && <span className="doc-tag">Instruction</span>}
                 </span>
-                {d.caption && <span className="one-line" style={{ fontSize: 12.5 }}>{d.caption}</span>}
+                {d.caption && <span className="one-line" style={{ fontSize: 13 }}>{d.caption}</span>}
                 <span className="one-line" style={{ fontSize: 12, color: "var(--text-muted)" }}>
                   {d.uploaded_by ? `${d.uploaded_by} · ` : ""}{formatDateTime(d.uploaded_at)}
                 </span>

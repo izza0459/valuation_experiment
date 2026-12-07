@@ -355,7 +355,7 @@ function Bars({ items, limit, colour }: { items: Count[]; limit?: number; colour
         </Link>
       ))}
       {limit && items.length > limit && (
-        <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>+ {items.length - limit} more</div>
+        <div style={{ fontSize: 13, color: "var(--text-muted)" }}>+ {items.length - limit} more</div>
       )}
     </div>
   );

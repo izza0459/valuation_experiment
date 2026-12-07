@@ -106,9 +106,9 @@ export function PipelineFunnel({ selected, onFilter }: { selected: CardFilter; o
         <div className="row" style={{ gap: 8, flexShrink: 0 }}>
           {range.preset === "custom" && (
             <span className="row" style={{ gap: 6 }}>
-              <Input type="date" value={range.from} onChange={(e) => changeRange({ ...range, from: e.target.value })} style={{ width: 140, height: 30, fontSize: 12.5 }} aria-label="From" />
+              <Input type="date" value={range.from} onChange={(e) => changeRange({ ...range, from: e.target.value })} style={{ width: 140, height: 30, fontSize: 13 }} aria-label="From" />
               <span style={{ color: "var(--text-muted)" }}>to</span>
-              <Input type="date" value={range.to} onChange={(e) => changeRange({ ...range, to: e.target.value })} style={{ width: 140, height: 30, fontSize: 12.5 }} aria-label="To" />
+              <Input type="date" value={range.to} onChange={(e) => changeRange({ ...range, to: e.target.value })} style={{ width: 140, height: 30, fontSize: 13 }} aria-label="To" />
             </span>
           )}
           <label className="pipe-range">
@@ -140,7 +140,7 @@ export function PipelineFunnel({ selected, onFilter }: { selected: CardFilter; o
                     <span className="pipe-label">{sec.label}</span>
                     <span className="row" style={{ gap: 8, alignItems: "baseline" }}>
                       <span className="pipe-count num">{sec.count}</span>
-                      <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>{pct}%</span>
+                      <span style={{ fontSize: 13, color: "var(--text-muted)" }}>{pct}%</span>
                     </span>
                     <span className="section-bar"><span style={{ width: `${pct}%` }} /></span>
                   </button>

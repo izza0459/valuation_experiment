@@ -44,7 +44,7 @@ export function Chip({
         fontFamily: "inherit",
         cursor: "pointer",
         border: "1px solid " + (on ? "var(--border-focus)" : "var(--border-default)"),
-        background: on ? "var(--surface-accent)" : "#fff",
+        background: on ? "var(--surface-accent)" : "var(--surface-card)",
         color: on ? "var(--text-accent)" : "var(--text-primary)",
         display: "inline-flex",
         alignItems: "center",
@@ -135,7 +135,7 @@ export function TriState({
           type="button"
           className={o === value ? "on" : ""}
           onClick={() => onChange(o)}
-          style={o === value ? { color: TRI_COLOURS[o], background: "#fff", borderColor: TRI_COLOURS[o] } : undefined}
+          style={o === value ? { color: TRI_COLOURS[o], background: "var(--surface-card)", borderColor: TRI_COLOURS[o] } : undefined}
         >
           {o}
         </button>
@@ -154,9 +154,16 @@ export function Toggle({
   label?: string;
 }) {
   return (
-    <label className="row" style={{ gap: 10, cursor: "pointer" }}>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      className="row"
+      style={{ gap: 10, cursor: "pointer", border: 0, background: "none", padding: 0, font: "inherit", color: "inherit", textAlign: "left" }}
+    >
       <span
-        onClick={() => onChange(!on)}
+        aria-hidden="true"
         style={{
           width: 40,
           height: 22,
@@ -181,7 +188,7 @@ export function Toggle({
         />
       </span>
       {label && <span style={{ fontSize: 15 }}>{label}</span>}
-    </label>
+    </button>
   );
 }
 
@@ -544,7 +551,7 @@ export function Shell({ children, bare }: { children: React.ReactNode; bare?: bo
           <Avatar name={user.name} size={30} />
           <div className="topbar-who" style={{ lineHeight: 1.3, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 700, color: "var(--text-primary)" }}>{user.name}</div>
-            <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
               {user.roles.map((r) => ROLE_LABELS[r] ?? r).join(", ") || "No role"}
             </div>
           </div>
@@ -615,7 +622,7 @@ export const Banner = ({
   return (
     <div
       className="row"
-      style={{ background: m[0], color: "var(--text-primary)", borderRadius: 10, padding: "12px 16px", gap: 12, marginBottom: 14, border: "1px solid " + m[1] + "33" }}
+      style={{ background: m[0], color: "var(--text-primary)", borderRadius: 12, padding: "12px 16px", gap: 12, marginBottom: 14, border: "1px solid " + m[1] + "33" }}
     >
       {icon && <Icon name={icon} size={20} color={m[1]} />}
       <div style={{ flex: 1, fontSize: 15 }}>{children}</div>

@@ -260,7 +260,7 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
           style={{
             border: "1.5px dashed " + (dragging ? "var(--border-focus)" : "var(--border-default)"),
             background: dragging ? "var(--surface-accent)" : "var(--surface-subtle)",
-            borderRadius: 10,
+            borderRadius: 12,
             padding: "20px 16px",
             marginBottom: 18,
             textAlign: "center",
@@ -358,7 +358,7 @@ export function MediaTab({ jobId, kind, readOnly = false }: { jobId: string; kin
                   setOverId(null);
                 }}
                 style={{
-                  borderRadius: 10,
+                  borderRadius: 12,
                   cursor: canEdit ? "grab" : undefined,
                   opacity: dragId === item.id ? 0.4 : 1,
                   outline: overId === item.id ? "2px dashed var(--action-primary)" : undefined,
@@ -526,7 +526,7 @@ function CaptionStatus({ status, retry }: { status: CaptionState; retry: () => v
 
 const iconButton = {
   border: "1px solid var(--border-default)",
-  background: "#fff",
+  background: "var(--surface-card)",
   borderRadius: 6,
   width: 44,
   height: 44,
@@ -606,7 +606,7 @@ function badge(background: string, side: { left?: number; right?: number }): Rea
     fontSize: 12,
     lineHeight: "20px",
     padding: "0 8px",
-    borderRadius: 10,
+    borderRadius: 12,
   };
 }
 

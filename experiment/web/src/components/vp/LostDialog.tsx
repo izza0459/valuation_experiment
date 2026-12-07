@@ -69,7 +69,7 @@ export function LostDialog({ jobId, onClose }: { jobId: string; onClose: () => v
         <F label="Note" optional={reason !== "other"} error={errors.note}>
           <Textarea rows={3} value={note} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setNote(e.target.value)} />
         </F>
-        <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>
+        <div style={{ fontSize: 14, color: "var(--text-secondary)" }}>
           A lost lead can&apos;t be reopened or edited. A new instruction for the property starts a new lead.
         </div>
         {failed && <div style={{ color: "var(--text-error)", fontSize: 14 }}>{failed}</div>}

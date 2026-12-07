@@ -52,7 +52,7 @@ export function LeadsMap({ pins }: { pins: Pin[] }) {
     };
   }, [pins]);
 
-  return <div ref={box} style={{ height: 380, borderRadius: 10, overflow: "hidden", zIndex: 0, position: "relative" }} />;
+  return <div ref={box} style={{ height: 380, borderRadius: 12, overflow: "hidden", zIndex: 0, position: "relative" }} />;
 }
 
 function escape(text: string) {

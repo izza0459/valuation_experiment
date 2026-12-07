@@ -154,7 +154,7 @@ export function LeadCardSuggestions({ jobId, suggestions, canDecide, reviewing }
         )}
       </div>
       {reviewing && (
-        <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 4 }}>
+        <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 4 }}>
           Change any field on the earlier stages: it&apos;s sent to the valuer as a suggestion. The lead stays in Review.
         </div>
       )}

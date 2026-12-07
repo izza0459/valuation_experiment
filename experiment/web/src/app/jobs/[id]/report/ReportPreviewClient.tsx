@@ -61,7 +61,7 @@ export function ReportPreviewClient({ id }: { id: string }) {
             height: "calc(100vh - 170px)",
             minHeight: 480,
             border: "1px solid var(--border-subtle)",
-            borderRadius: 10,
+            borderRadius: 12,
             background: "#fff",
           }}
         />

@@ -190,7 +190,7 @@ export function DatePicker({
             boxSizing: "border-box",
             background: "var(--surface-card)",
             border: "1px solid var(--border-subtle)",
-            borderRadius: 10,
+            borderRadius: 12,
             boxShadow: "0 8px 28px rgba(0,0,0,.14)",
             padding: 12,
           }}

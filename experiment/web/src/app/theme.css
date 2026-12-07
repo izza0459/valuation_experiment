@@ -67,7 +67,7 @@
   --text-primary: #222222;
   --text-secondary: #4f4f4f;
   --text-muted: #707070;
-  --text-placeholder: #9d9d9d;
+  --text-placeholder: #767676;
   --text-value: var(--accent);
   --text-link: var(--accent);
   --text-accent: var(--accent);
@@ -201,7 +201,7 @@ a:hover {
 }
 .topbar .nav {
   color: rgba(255, 255, 255, 0.85);
-  font-size: 13.5px;
+  font-size: 14px;
 }
 .topbar .nav:hover {
   background: rgba(255, 255, 255, 0.12);
