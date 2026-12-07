@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Icon, Input, Table, Tag, Textarea } from "@/design-system";
+import { Button, Icon, Input, Select, Table, Tag, Textarea } from "@/design-system";
 import { F, Toggle } from "@/components/vp/ui";
 import { Tip } from "@/components/vp/ui";
 import { flattenErrors, useAdminList, useAdminSave } from "@/lib/admin";
@@ -42,15 +42,15 @@ export function PresetsPanel() {
   const label = keys?.find((k) => k.key === current)?.label ?? "";
 
   return (
-    <div className="card" style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
-      <nav style={{ width: 240, flexShrink: 0, display: "grid", gap: 2, maxHeight: 560, overflowY: "auto" }}>
+    <div className="card preset-layout">
+      <nav className="preset-keys hide-app" aria-label="Dropdown lists">
         {keys?.map((k) => (
           <button
             key={k.key}
             type="button"
             onClick={() => setSelected(k.key)}
+            aria-current={k.key === current ? "true" : undefined}
             className={"nav" + (k.key === current ? " on" : "")}
-            style={{ border: 0, background: undefined, cursor: "pointer", fontFamily: "inherit", justifyContent: "space-between", textAlign: "left", height: "auto", padding: "8px 12px" }}
           >
             <span>
               <span style={{ display: "block" }}>{k.label}</span>
@@ -62,6 +62,14 @@ export function PresetsPanel() {
       </nav>
 
       <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="show-app preset-select">
+          <Select
+            aria-label="Dropdown list"
+            value={current ?? ""}
+            options={(keys ?? []).map((k) => ({ value: k.key, label: `${k.label} (${k.count})` }))}
+            onChange={(e: React.ChangeEvent<HTMLSelectElement>) => setSelected(e.target.value)}
+          />
+        </div>
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 14 }}>
           <Tip text={`Options in the “${label}” dropdown. Deactivate an option to hide it; jobs that already use it keep their label.`} />
           <Button size="sm" icon={<Icon name="plus" size={16} />} onClick={() => open("new")} disabled={!current}>
@@ -92,6 +100,7 @@ export function PresetsPanel() {
         subtitle={editing !== "new" ? "The stored value stays the same when you rename the label." : undefined}
         busy={save.isPending}
         error={errors._form ?? errors.field_key}
+        values={form}
         onClose={() => setEditing(null)}
         onSave={() => void submit()}
       >
@@ -99,17 +108,17 @@ export function PresetsPanel() {
           <F label="Label" error={errors.label}>
             <Input invalid={Boolean(errors.label)} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} />
           </F>
-          <F label="Order" error={errors.order}>
-            <Input inputMode="numeric" value={form.order} onChange={(e) => setForm({ ...form, order: e.target.value })} />
+          <F label="Order" error={errors.order} helper="Where it is listed in the dropdown. Lower numbers come first.">
+            <Input inputMode="numeric" invalid={Boolean(errors.order)} value={form.order} onChange={(e) => setForm({ ...form, order: e.target.value })} />
           </F>
           <F label="Group" span={2} helper="Heading this option is listed under, such as Residential or Commercial. Leave blank for none." error={errors.group}>
-            <Input value={form.group} onChange={(e) => setForm({ ...form, group: e.target.value })} />
+            <Input invalid={Boolean(errors.group)} value={form.group} onChange={(e) => setForm({ ...form, group: e.target.value })} />
           </F>
           <F label="Report text" span={2} helper="Optional paragraph this option can insert into the report." error={errors.report_text}>
-            <Textarea rows={4} value={form.report_text} onChange={(e) => setForm({ ...form, report_text: e.target.value })} />
+            <Textarea rows={4} invalid={Boolean(errors.report_text)} value={form.report_text} onChange={(e) => setForm({ ...form, report_text: e.target.value })} />
           </F>
           <F label="Status" span={2}>
-            <Toggle on={form.active} onChange={(v) => setForm({ ...form, active: v })} label={form.active ? "Active" : "Inactive: hidden from forms"} />
+            <Toggle on={form.active} onChange={(v) => setForm({ ...form, active: v })} label={form.active ? "Active" : "Inactive (hidden from forms)"} />
           </F>
         </Grid>
       </FormDialog>

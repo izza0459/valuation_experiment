@@ -107,6 +107,7 @@ export function BanksPanel() {
         title={editing?.id ? "Edit bank" : "Add bank"}
         busy={save.isPending}
         error={errors._form}
+        values={form}
         onClose={() => setEditing(null)}
         onSave={() => void submit()}
       >
@@ -115,19 +116,19 @@ export function BanksPanel() {
             <Input invalid={Boolean(errors.name)} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
           </F>
           <F label="Bank code" error={errors.code} helper="Filled in on a job when this bank is picked.">
-            <Input value={form.code ?? ""} onChange={(e) => setForm({ ...form, code: e.target.value })} />
+            <Input invalid={Boolean(errors.code)} value={form.code ?? ""} onChange={(e) => setForm({ ...form, code: e.target.value })} />
           </F>
           <F label="Billing address" span={2} error={errors.billing_address} helper="Fills into new jobs once the SLA is signed.">
-            <Textarea rows={2} value={form.billing_address} onChange={(e) => setForm({ ...form, billing_address: e.target.value })} />
+            <Textarea rows={2} invalid={Boolean(errors.billing_address)} value={form.billing_address} onChange={(e) => setForm({ ...form, billing_address: e.target.value })} />
           </F>
           <F label="PO box" error={errors.po_box}>
-            <Input value={form.po_box} onChange={(e) => setForm({ ...form, po_box: e.target.value })} />
+            <Input invalid={Boolean(errors.po_box)} value={form.po_box} onChange={(e) => setForm({ ...form, po_box: e.target.value })} />
           </F>
           <F label="SLA" error={errors.sla_signed_date}>
             <div className="row" style={{ gap: 12 }}>
               <Toggle on={form.sla_signed} onChange={(v) => setForm({ ...form, sla_signed: v })} label={form.sla_signed ? "Signed" : "Not signed"} />
               {form.sla_signed && (
-                <Input type="date" style={{ width: 170 }} value={form.sla_signed_date ?? ""} onChange={(e) => setForm({ ...form, sla_signed_date: e.target.value })} />
+                <Input type="date" aria-label="SLA signed on" invalid={Boolean(errors.sla_signed_date)} style={{ width: 170 }} value={form.sla_signed_date ?? ""} onChange={(e) => setForm({ ...form, sla_signed_date: e.target.value })} />
               )}
             </div>
           </F>
@@ -136,12 +137,21 @@ export function BanksPanel() {
         <h4 style={{ margin: "22px 0 8px", fontSize: 15, fontWeight: 500 }}>Contacts</h4>
         {errors.contacts && <div style={{ color: "var(--text-error)", fontSize: 13, marginBottom: 6 }}>{errors.contacts}</div>}
         {form.contacts.map((c, i) => (
-          <div key={i} className="row" style={{ gap: 8, marginBottom: 8 }}>
-            <Input placeholder="Name" value={c.name} onChange={(e) => setContact(i, { name: e.target.value })} />
-            <Input placeholder="Email" value={c.email} onChange={(e) => setContact(i, { email: e.target.value })} />
-            <Input placeholder="Phone" value={c.phone} onChange={(e) => setContact(i, { phone: e.target.value })} />
-            <button type="button" aria-label="Remove contact" onClick={() => setForm({ ...form, contacts: form.contacts.filter((_, j) => j !== i) })}
-              style={{ border: 0, background: "none", cursor: "pointer", display: "flex", padding: 6 }}>
+          <div key={i} className="bank-contact">
+            <label>
+              <span>Name</span>
+              <Input value={c.name} onChange={(e) => setContact(i, { name: e.target.value })} />
+            </label>
+            <label>
+              <span>Email</span>
+              <Input type="email" value={c.email} onChange={(e) => setContact(i, { email: e.target.value })} />
+            </label>
+            <label>
+              <span>Phone</span>
+              <Input type="tel" value={c.phone} onChange={(e) => setContact(i, { phone: e.target.value })} />
+            </label>
+            <button type="button" aria-label={`Remove contact ${c.name || i + 1}`} title="Remove contact" onClick={() => setForm({ ...form, contacts: form.contacts.filter((_, j) => j !== i) })}
+              style={{ border: 0, background: "none", cursor: "pointer", display: "flex", padding: 6, alignSelf: "end", marginBottom: 6 }}>
               <Icon name="x" size={18} />
             </button>
           </div>

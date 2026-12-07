@@ -99,12 +99,13 @@ export function EmailTemplatesPanel() {
         title={editing === "new" ? "Add email template" : "Edit email template"}
         busy={save.isPending}
         error={errors._form}
+        values={form}
         onClose={() => setEditing(null)}
         onSave={() => void submit()}
       >
         <Grid>
           <F label="Name" error={errors.name}>
-            <Input value={form.name} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, name: e.target.value })} />
+            <Input invalid={Boolean(errors.name)} value={form.name} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, name: e.target.value })} />
           </F>
           <F label="Bank" error={errors.bank} helper="Leave empty for a general template.">
             <Select
@@ -116,10 +117,10 @@ export function EmailTemplatesPanel() {
             />
           </F>
           <F label="Subject" span={2} error={errors.subject}>
-            <Input value={form.subject} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, subject: e.target.value })} />
+            <Input invalid={Boolean(errors.subject)} value={form.subject} onChange={(e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, subject: e.target.value })} />
           </F>
           <F label="Body" span={2} error={errors.body} helper="Click a merge field below to add it. It fills in from the job when the email is written.">
-            <Textarea rows={9} value={form.body} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setForm({ ...form, body: e.target.value })} />
+            <Textarea rows={9} invalid={Boolean(errors.body)} value={form.body} onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setForm({ ...form, body: e.target.value })} />
             <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
               {Object.entries(fields).map(([key, label]) => (
                 <button key={key} type="button" className="merge-chip" title={label} onClick={() => insert(key)}>

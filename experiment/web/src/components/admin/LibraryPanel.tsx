@@ -123,6 +123,7 @@ export function LibraryPanel() {
         subtitle="Jobs keep their own copy of the text: editing or deleting an entry doesn't change them."
         busy={save.isPending}
         error={errors._form}
+        values={form}
         onClose={() => setEditing(null)}
         onSave={() => void submit()}
       >
@@ -130,8 +131,8 @@ export function LibraryPanel() {
           <F label="Library" error={errors.category}>
             <Select value={form.category} options={CATEGORIES} onChange={(e) => setForm({ ...form, category: e.target.value })} />
           </F>
-          <F label="Order" error={errors.order}>
-            <Input inputMode="numeric" value={form.order} onChange={(e) => setForm({ ...form, order: e.target.value })} />
+          <F label="Order" error={errors.order} helper="Where it is listed. Lower numbers come first.">
+            <Input inputMode="numeric" invalid={Boolean(errors.order)} value={form.order} onChange={(e) => setForm({ ...form, order: e.target.value })} />
           </F>
           <F label="Title" span={2} error={errors.title}>
             <Input invalid={Boolean(errors.title)} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
@@ -153,7 +154,7 @@ export function LibraryPanel() {
             </div>
           </F>
           <F label="Status" span={2}>
-            <Toggle on={form.active} onChange={(v) => setForm({ ...form, active: v })} label={form.active ? "Active" : "Inactive: hidden from the picker"} />
+            <Toggle on={form.active} onChange={(v) => setForm({ ...form, active: v })} label={form.active ? "Active" : "Inactive (hidden from the picker)"} />
           </F>
           {editing !== null && editing !== "new" && (
             <F label="Delete" span={2} helper="Removes the entry from the library for good. Jobs that used it keep their text.">

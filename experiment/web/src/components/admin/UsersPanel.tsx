@@ -6,7 +6,7 @@ import { MultiDropdown } from "@/components/vp/FieldInput";
 import { F, Tip, Toggle } from "@/components/vp/ui";
 import { flattenErrors, emptyToNull, useAdminList, useAdminSave } from "@/lib/admin";
 import { ROLE_LABELS } from "@/lib/auth";
-import { Empty, FormDialog, Grid, muted } from "./parts";
+import { DeclineButton, Empty, FormDialog, Grid, muted } from "./parts";
 
 type Licence = { state: "valid" | "expiring" | "expired" | "missing"; days_left: number | null };
 type Profile = {
@@ -110,9 +110,7 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
   const editingId = editing && editing !== "new" ? editing.id : null;
   const managers = (users ?? []).filter((u) => u.is_active && u.id !== editingId);
 
-  async function decline(user: User) {
-    await save.mutateAsync({ id: user.id, body: { access_request: "declined" } }).catch(() => undefined);
-  }
+  const decline = (user: User) => save.mutateAsync({ id: user.id, body: { access_request: "declined" } });
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
@@ -130,7 +128,7 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
                   <div style={muted}>{u.email}</div>
                 </div>
                 <div className="row" style={{ gap: 8 }}>
-                  <Button size="sm" variant="outline" onClick={() => void decline(u)}>Decline</Button>
+                  <DeclineButton name={u.name || u.email} decide={() => decline(u)} />
                   <Button size="sm" onClick={() => open(u)}>Approve</Button>
                 </div>
               </div>
@@ -194,15 +192,16 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
         title={editing === "new" ? "Add user" : editing?.access_request === "pending" ? "Approve access" : "Edit user"}
         busy={save.isPending}
         error={errors._form}
+        values={{ form, profile }}
         onClose={() => setEditing(null)}
         onSave={() => void submit()}
       >
         <Grid>
           <F label="First name" error={errors.first_name}>
-            <Input value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} />
+            <Input invalid={Boolean(errors.first_name)} value={form.first_name} onChange={(e) => setForm({ ...form, first_name: e.target.value })} />
           </F>
           <F label="Last name" error={errors.last_name}>
-            <Input value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} />
+            <Input invalid={Boolean(errors.last_name)} value={form.last_name} onChange={(e) => setForm({ ...form, last_name: e.target.value })} />
           </F>
           <F label="Email" span={2} error={errors.email}>
             <Input type="email" invalid={Boolean(errors.email)} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
@@ -215,7 +214,7 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
               onChange={(v) => setForm({ ...form, roles: v as string[] })}
             />
           </F>
-          <F label="Reports to" error={errors.manager} helper="Their manager sees their leads on the Dashboard, with everyone else below them.">
+          <F label="Reports to" error={errors.manager} helper="Their manager sees their jobs on the Dashboard, with everyone else below them.">
             <Select
               value={form.manager}
               placeholder="Nobody"
@@ -233,7 +232,7 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
             <Input type="password" autoComplete="new-password" invalid={Boolean(errors.password)} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
           </F>
           <F label="Account" span={2}>
-            <Toggle on={form.is_active} onChange={(v) => setForm({ ...form, is_active: v })} label={form.is_active ? "Active" : "Inactive: can't sign in"} />
+            <Toggle on={form.is_active} onChange={(v) => setForm({ ...form, is_active: v })} label={form.is_active ? "Active" : "Inactive (can't sign in)"} />
           </F>
         </Grid>
 
@@ -243,19 +242,19 @@ export function UsersPanel({ approve, onApproveOpened }: { approve?: number | nu
         </h4>
         <Grid>
           <F label="RERA registration no." error={errors.rera_registration_no}>
-            <Input value={profile.rera_registration_no} onChange={(e) => setProfile({ ...profile, rera_registration_no: e.target.value })} />
+            <Input invalid={Boolean(errors.rera_registration_no)} value={profile.rera_registration_no} onChange={(e) => setProfile({ ...profile, rera_registration_no: e.target.value })} />
           </F>
           <F label="RERA licence expiry" error={errors.rera_licence_expiry}>
-            <Input type="date" value={profile.rera_licence_expiry ?? ""} onChange={(e) => setProfile({ ...profile, rera_licence_expiry: e.target.value })} />
+            <Input type="date" invalid={Boolean(errors.rera_licence_expiry)} value={profile.rera_licence_expiry ?? ""} onChange={(e) => setProfile({ ...profile, rera_licence_expiry: e.target.value })} />
           </F>
           <F label="RICS membership no." error={errors.rics_membership_no}>
-            <Input value={profile.rics_membership_no} onChange={(e) => setProfile({ ...profile, rics_membership_no: e.target.value })} />
+            <Input invalid={Boolean(errors.rics_membership_no)} value={profile.rics_membership_no} onChange={(e) => setProfile({ ...profile, rics_membership_no: e.target.value })} />
           </F>
           <F label="Title" error={errors.title}>
-            <Input value={profile.title} onChange={(e) => setProfile({ ...profile, title: e.target.value })} />
+            <Input invalid={Boolean(errors.title)} value={profile.title} onChange={(e) => setProfile({ ...profile, title: e.target.value })} />
           </F>
           <F label="Qualifications" span={2} error={errors.qualifications}>
-            <Input value={profile.qualifications} onChange={(e) => setProfile({ ...profile, qualifications: e.target.value })} />
+            <Input invalid={Boolean(errors.qualifications)} value={profile.qualifications} onChange={(e) => setProfile({ ...profile, qualifications: e.target.value })} />
           </F>
         </Grid>
       </FormDialog>
