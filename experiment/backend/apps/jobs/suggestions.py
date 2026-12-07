@@ -1,10 +1,13 @@
-"""Peer-review suggestions.
+"""The peer reviewer's changes during review.
 
-During peer review the reviewer can change any form field, but the change
-is recorded as a suggestion (a ReviewerEdit) rather than saved: the valuer's
-value stays until the valuer accepts it, which saves it like any other edit
-(audit-logged), or declines it with a reason. Sign-off waits until none are
-open (transitions.signoff_ready).
+The reviewer can change any form field while the lead is in review. Each
+change is saved at once, like any other edit (audit-logged), and recorded
+as a ReviewerEdit so the lead shows what the reviewer changed (old -> new).
+The valuer is told (a notification) for their information: nothing waits
+on them, and the reviewer goes on to Approve or Return to valuer.
+
+Suggestions made before 7 Dec 2026 needed the valuer to accept or decline
+them; `accept` and `decline` remain for those records.
 """
 
 from django.db import transaction
@@ -60,9 +63,19 @@ def may_decide(user, job) -> bool:
     return not job.is_locked and (is_platform_admin(user) or Role.VALUER in roles_on_job(user, job))
 
 
+def _review_started(job):
+    from .models import JobTransition
+
+    last = (JobTransition.objects.filter(job=job, to_status=JobStatus.PEER_REVIEW)
+            .order_by("-created_at", "-id").values_list("created_at", flat=True).first())
+    return last
+
+
 def suggest(job_id: int, user, tab_key: str, field_key: str, value, note: str = "") -> ReviewerEdit | None:
-    """Records (or updates) the reviewer's suggestion for one field. Suggesting
-    the value already saved withdraws it. Returns the suggestion, or None."""
+    """Saves the reviewer's change to one field and records it (old -> new).
+    Changing the same field again in this review updates that record; putting
+    the value back to what it was before the review removes it. The valuer is
+    told. Returns the record, or None."""
     try:
         tab = get_tab(tab_key)
     except KeyError as exc:
@@ -76,21 +89,39 @@ def suggest(job_id: int, user, tab_key: str, field_key: str, value, note: str = 
         if not may_suggest(user, job, tab_key):
             raise NotPermitted("Only the peer reviewer can suggest changes, while the job is in review.")
         _, cleaned = _validated(job, tab_key, {field_key: value})
-        suggested = _wire({field_key: cleaned[field_key][2]})[field_key]
+        changed = _wire({field_key: cleaned[field_key][2]})[field_key]
         current = job_tab_state(job)[tab_key]["values"].get(field_key)
-        existing = open_suggestions(job).filter(tab_key=tab_key, field_key=field_key).first()
-        if suggested == current:
-            if existing:
-                existing.delete()
+        if changed == current:
+            return None
+        version, _ = JobTabVersion.objects.get_or_create(job=job, tab_key=tab_key)
+        # `intake`: the reviewer may change fields while the lead is in
+        # review, when it is otherwise frozen; the lock still applies.
+        patch_tab(job.pk, tab_key, user, {field_key: changed}, version.version, intake=True)
+        now = timezone.now()
+        started = _review_started(job)
+        earlier = job.reviewer_edits.filter(tab_key=tab_key, field_key=field_key, by=user,
+                                            accepted_by=user, accepted_at__isnull=False)
+        if started:
+            earlier = earlier.filter(at__gte=started)
+        existing = earlier.first()
+        if existing and changed == existing.old_value:
+            existing.delete()  # back to how it was before the review
             return None
         if existing:
-            existing.new_value, existing.note, existing.at = suggested, note.strip(), timezone.now()
-            existing.save(update_fields=["new_value", "note", "at"])
-            return existing
-        return ReviewerEdit.objects.create(
-            job=job, tab_key=tab_key, field_key=field_key, label=field["label"],
-            old_value=current, new_value=suggested, note=note.strip(), by=user,
-        )
+            existing.new_value, existing.at, existing.accepted_at = changed, now, now
+            existing.note = note.strip() or existing.note
+            existing.save(update_fields=["new_value", "at", "accepted_at", "note"])
+            edit = existing
+        else:
+            edit = ReviewerEdit.objects.create(
+                job=job, tab_key=tab_key, field_key=field_key, label=field["label"],
+                old_value=current, new_value=changed, note=note.strip(), by=user,
+                accepted_by=user, accepted_at=now,
+            )
+        from apps.notifications.rules import on_reviewer_changed
+
+        on_reviewer_changed(job, user, field["label"])
+        return edit
 
 
 def _open(job_id: int, suggestion_id: int) -> tuple[Job, ReviewerEdit]:
@@ -172,7 +203,12 @@ def as_text(tab_key: str, field_key: str, value) -> str:
 
 
 def describe(edit: ReviewerEdit) -> dict:
-    status = "accepted" if edit.accepted_at else "declined" if edit.declined_at else "open"
+    # "changed": the reviewer's own saved change (FYI); "accepted" / "declined"
+    # / "open": a suggestion from before changes were saved directly.
+    if edit.accepted_at and edit.accepted_by_id and edit.accepted_by_id == edit.by_id:
+        status = "changed"
+    else:
+        status = "accepted" if edit.accepted_at else "declined" if edit.declined_at else "open"
     decided_by = edit.accepted_by if edit.accepted_at else edit.declined_by
     return {
         "id": edit.id, "tab": edit.tab_key, "field": edit.field_key, "label": edit.label,

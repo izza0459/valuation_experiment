@@ -121,7 +121,7 @@ TRANSITION_RULES = {
     # in one step: approved, counter-signed by the reviewer, then issued
     # (transitions.perform_transition). Only the assigned reviewer can give it.
     (JobStatus.PEER_REVIEW, JobStatus.ISSUED):
-        TransitionRule("Sign off", {Role.PEER_REVIEWER}, gate="signoff_ready"),
+        TransitionRule("Approve", {Role.PEER_REVIEWER}, gate="signoff_ready"),
     # A separate second signature, for jobs approved before sign-off became
     # one step. Only the assigned counter-signatory can give it.
     (JobStatus.APPROVED_SIGNED, JobStatus.APPROVED_SIGNED):

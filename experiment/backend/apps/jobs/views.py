@@ -474,8 +474,8 @@ class JobLostView(APIView):
 
 
 class JobSuggestionsView(APIView):
-    """POST {"tab", "field", "value", "note"}: the peer reviewer suggests a
-    change (apps.jobs.suggestions); suggesting the saved value withdraws it."""
+    """POST {"tab", "field", "value", "note"}: the peer reviewer changes a field;
+    it saves at once, is listed on the lead and the valuer is told (apps.jobs.suggestions)."""
 
     permission_classes = [IsAuthenticated, IsJobParticipantOrAdmin]
 

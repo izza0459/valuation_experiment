@@ -338,10 +338,10 @@ class TestReview:
         assert move(client_for(boss), in_review, S.ISSUED).status_code == 403
         assert move(client_for(boss), in_review, S.VALUATION_IN_PROGRESS, "no").status_code == 403
 
-    def test_reviewer_sees_sign_off_and_return_the_valuer_sees_neither(self, in_review, pat, dan):
+    def test_reviewer_sees_approve_and_return_the_valuer_sees_neither(self, in_review, pat, dan):
         as_reviewer = client_for(pat).get(f"/api/jobs/{in_review.pk}/").json()["available_actions"]
         as_valuer = client_for(dan).get(f"/api/jobs/{in_review.pk}/").json()["available_actions"]
-        assert {a["label"] for a in as_reviewer} == {"Sign off", "Return to valuer"}
+        assert {a["label"] for a in as_reviewer} == {"Approve", "Return to valuer"}
         assert as_valuer == []
 
 

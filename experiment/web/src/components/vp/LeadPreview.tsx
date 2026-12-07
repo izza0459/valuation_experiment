@@ -49,6 +49,7 @@ export function LeadPreview({ jobId, onClose, onStep }: {
   const value = (job?.valuation as { market_value?: string | null } | null)?.market_value;
   const people = (job?.assignees ?? []) as { id: number; name: string; roles: string[] }[];
   const open = (job?.suggestions ?? []).filter((s) => s.status === "open").length;
+  const changed = (job?.suggestions ?? []).filter((s) => s.status === "changed").length;
   const category = options?.property_category?.find((o) => o.value === summary.property_category)?.label;
   const sqft = Number(buaSqft);
 
@@ -96,6 +97,9 @@ export function LeadPreview({ jobId, onClose, onStep }: {
               )}
               {open > 0 && (
                 <div className="suggest-note"><Icon name="sparkles" size={14} /> {open} suggestion{open === 1 ? "" : "s"} from the peer reviewer</div>
+              )}
+              {changed > 0 && (
+                <div className="suggest-note"><Icon name="pencil" size={14} /> {changed} change{changed === 1 ? "" : "s"} by the peer reviewer</div>
               )}
             </div>
 

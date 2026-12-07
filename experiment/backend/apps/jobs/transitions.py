@@ -143,11 +143,9 @@ def signoff_ready(job) -> list[str]:
 
     if not job.peer_reviewer_id:
         return ["Assign a peer reviewer on the Check List."]
-    blockers = [b.replace("Counter-signatory", "Peer reviewer") for b in issue_blockers(_as_signed_off(job))]
-    # The reviewer's suggestions need the valuer's answer first (CRM feedback PR-01).
-    if pending := job.reviewer_edits.filter(accepted_at__isnull=True, declined_at__isnull=True).count():
-        blockers.append(f"The valuer hasn't answered {pending} suggestion{'s' if pending != 1 else ''} yet.")
-    return blockers
+    # The reviewer's own changes are saved as they make them and need nobody's
+    # answer, so they never hold up sign-off.
+    return [b.replace("Counter-signatory", "Peer reviewer") for b in issue_blockers(_as_signed_off(job))]
 
 
 def issue_ready(job) -> list[str]:

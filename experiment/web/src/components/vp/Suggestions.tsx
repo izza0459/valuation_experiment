@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * Peer-review suggestions (apps.jobs.suggestions). The reviewer's changes
- * are not saved: each is a suggestion the valuer accepts (saved like any
- * edit) or declines with a reason. Shown in purple, Bayut's colour for a
- * suggested figure: under the field, in the lead card and on Review.
+ * The peer reviewer's changes (apps.jobs.suggestions). Each is saved as the
+ * reviewer makes it and listed here for information (old -> new, who, when);
+ * the valuer is notified and nothing waits on them. Suggestions recorded
+ * before that change can still be accepted or declined. Shown in purple.
  */
 
 import { useState } from "react";
@@ -63,7 +63,9 @@ export function SuggestionItem({ jobId, s, canDecide, compact }: {
       <div className="row" style={{ justifyContent: "space-between", gap: 8, alignItems: "flex-start" }}>
         <b style={{ fontSize: 14 }}>{s.label}</b>
         {!open && (
-          <span className={"sugg-status " + s.status}>{s.status === "accepted" ? "Accepted" : "Declined"}</span>
+          <span className={"sugg-status " + s.status}>
+            {s.status === "changed" ? "Changed" : s.status === "accepted" ? "Accepted" : "Declined"}
+          </span>
         )}
       </div>
       <div className="sugg-change">
@@ -74,7 +76,7 @@ export function SuggestionItem({ jobId, s, canDecide, compact }: {
       {s.note && <div className="sugg-note">“{s.note}”</div>}
       <div className="sugg-meta">
         {s.by} · {formatDateTime(s.at)}
-        {!open && s.decided_by ? ` · ${s.status} by ${s.decided_by}` : ""}
+        {!open && s.status !== "changed" && s.decided_by ? ` · ${s.status} by ${s.decided_by}` : ""}
       </div>
       {s.status === "declined" && s.decline_reason && <div className="sugg-note">Why: {s.decline_reason}</div>}
 
@@ -113,8 +115,8 @@ export function SuggestionItem({ jobId, s, canDecide, compact }: {
   );
 }
 
-/** The suggestions section of the lead card: open ones to answer, then
- * the answered ones on request. The reviewer sees how to make them. */
+/** The lead card's record of the peer reviewer's changes, newest first.
+ * Earlier suggestions still waiting for an answer come first. */
 export function LeadCardSuggestions({ jobId, suggestions, canDecide, reviewing }: {
   jobId: string; suggestions: Suggestion[]; canDecide: boolean; reviewing: boolean;
 }) {
@@ -123,8 +125,10 @@ export function LeadCardSuggestions({ jobId, suggestions, canDecide, reviewing }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const open = suggestions.filter((s) => s.status === "open");
+  const changes = suggestions.filter((s) => s.status === "changed");
+  const answered = suggestions.filter((s) => s.status === "accepted" || s.status === "declined");
   if (!suggestions.length && !reviewing) return null;
-  const shown = showAll ? [...open, ...suggestions.filter((s) => s.status !== "open")] : open;
+  const shown = [...open, ...changes, ...(showAll ? answered : [])];
 
   async function acceptAll() {
     setBusy(true);
@@ -145,7 +149,7 @@ export function LeadCardSuggestions({ jobId, suggestions, canDecide, reviewing }
       <div className="row" style={{ justifyContent: "space-between", gap: 8 }}>
         <span className="eyebrow row" style={{ gap: 6, color: "var(--purple-600)" }}>
           <Icon name="sparkles" size={13} />
-          {open.length ? `Suggestions to answer (${open.length})` : "Suggestions"}
+          {open.length ? `Suggestions to answer (${open.length})` : `Changes by the peer reviewer${changes.length ? ` (${changes.length})` : ""}`}
         </span>
         {canDecide && !reviewing && open.length > 1 && (
           <button type="button" className="link-btn" disabled={busy} onClick={() => void acceptAll()}>
@@ -155,7 +159,7 @@ export function LeadCardSuggestions({ jobId, suggestions, canDecide, reviewing }
       </div>
       {reviewing && (
         <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 4 }}>
-          Change any field on the earlier stages: it&apos;s sent to the valuer as a suggestion. The lead stays in Review.
+          Change any field on the earlier stages: it&apos;s saved straight away, listed here and the valuer is told. Then Approve or Return to valuer.
         </div>
       )}
       {error && <div style={{ color: "var(--text-error)", fontSize: 13, marginTop: 6 }}>{error}</div>}
@@ -164,9 +168,9 @@ export function LeadCardSuggestions({ jobId, suggestions, canDecide, reviewing }
           {shown.map((s) => <SuggestionItem key={s.id} jobId={jobId} s={s} canDecide={canDecide} compact />)}
         </div>
       )}
-      {suggestions.length > open.length && (
+      {answered.length > 0 && (
         <button type="button" className="link-btn" style={{ marginTop: 8 }} onClick={() => setShowAll(!showAll)}>
-          {showAll ? "Hide answered" : `Show ${suggestions.length - open.length} answered`}
+          {showAll ? "Hide earlier suggestions" : `Show ${answered.length} earlier suggestion${answered.length === 1 ? "" : "s"}`}
         </button>
       )}
     </div>
