@@ -22,7 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Icon, Input, Select } from "@/design-system";
+import { Button, Icon, Select } from "@/design-system";
 import { FieldInput } from "@/components/vp/FieldInput";
 import { Banner, F, PageHead, Section, Shell } from "@/components/vp/ui";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -68,13 +68,13 @@ const DOC_TYPES = [
   { value: "site_plan", label: "Site Plan" },
   { value: "other", label: "Other" },
 ];
-type InstructionDoc = { file: File; docType: string; caption: string };
+type InstructionDoc = { file: File; docType: string };
 
 const TITLE_NUMBERS = ["title_doc_property_no", "title_doc_plot_no", "title_doc_municipality_no", "title_doc_building_no"];
 const ADDRESS_KEYS = ["unit_number", "building_name", "community_name"];
 /** The identifying details asked for, by document type. Others: the property type only. */
 const ID_FIELDS: Record<string, string[]> = {
-  title_deed: ["title_deed_no", ...TITLE_NUMBERS, "property_category"],
+  title_deed: ["title_deed_no", "property_category"],
   oqood: ["oqood_no", ...TITLE_NUMBERS, "property_category"],
   spa: [...ADDRESS_KEYS, "property_category"],
   site_plan: [...ADDRESS_KEYS, "property_category"],
@@ -111,7 +111,7 @@ export function NewInstruction() {
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // The document that came with the instruction (the bank's request, a title
-  // deed, an SPA...), with its type and a caption. Uploaded once the lead
+  // deed, an SPA...), with its type. Uploaded once the lead
   // exists; the inspector sees it under Documents received.
   const [doc, setDoc] = useState<InstructionDoc | null>(null);
   const [docTypeError, setDocTypeError] = useState<string | null>(null);
@@ -158,7 +158,7 @@ export function NewInstruction() {
   const fetchable = docType in ID_FIELDS;
   const has = (key: string) => asText(values[key]) !== "";
   const hasIds =
-    docType === "title_deed" ? has("title_deed_no") || (has("title_doc_property_no") && has("title_doc_plot_no"))
+    docType === "title_deed" ? has("title_deed_no")
       : docType === "oqood" ? has("oqood_no") || (has("title_doc_property_no") && has("title_doc_plot_no"))
         : ADDRESS_TYPES.has(docType) ? ADDRESS_KEYS.every(has)
           : false;
@@ -326,7 +326,6 @@ export function NewInstruction() {
     const form = new FormData();
     form.append("files", item.file);
     form.append("doc_type", item.docType);
-    if (item.caption.trim()) form.append("caption", item.caption.trim());
     try {
       const res = await apiFetch<{ rejected: { name: string; reason: string }[] }>(`/api/jobs/${jobId}/documents/`, {
         method: "POST",
@@ -389,7 +388,7 @@ export function NewInstruction() {
   };
 
   const needNote =
-    docType === "title_deed" ? "Enter the Title Deed No. (or Property No. and Plot No.) to fetch data."
+    docType === "title_deed" ? "Enter the Title Deed No. to fetch data."
       : docType === "oqood" ? "Enter the Oqood No. (or Property No. and Plot No.) to fetch data."
         : "Enter the unit, building and community to fetch data.";
 
@@ -417,7 +416,7 @@ export function NewInstruction() {
                 const picked = e.target.files?.[0];
                 if (picked) {
                   resetFetch();
-                  setDoc({ file: picked, docType: "", caption: "" });
+                  setDoc({ file: picked, docType: "" });
                   setDocTypeError(null);
                 }
                 e.target.value = "";
@@ -447,18 +446,14 @@ export function NewInstruction() {
                       </>
                     )}
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 10 }}>
-                    <div>
-                      <Select aria-label="Document type" value={doc.docType} options={docTypeOptions} disabled={Boolean(createdId)}
+                  <div>
+                    <Select aria-label="Document type" value={doc.docType} options={docTypeOptions} disabled={Boolean(createdId)}
                         onChange={(e) => {
                           resetFetch();
                           setDoc({ ...doc, docType: e.target.value });
                           setDocTypeError(null);
                         }} />
-                      {docTypeError && <div style={{ color: "var(--text-error)", fontSize: 13, marginTop: 4 }}>{docTypeError}</div>}
-                    </div>
-                    <Input placeholder="Caption (optional)" maxLength={255} value={doc.caption} disabled={Boolean(createdId)}
-                      onChange={(e) => setDoc({ ...doc, caption: e.target.value })} />
+                    {docTypeError && <div style={{ color: "var(--text-error)", fontSize: 13, marginTop: 4 }}>{docTypeError}</div>}
                   </div>
 
                   {idKeys.length > 0 && (
