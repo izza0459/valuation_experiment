@@ -17,6 +17,7 @@ import { useMedia, type MediaItem } from "@/lib/media";
 import { useOptions } from "@/lib/options";
 import { useJob } from "@/lib/jobs";
 import { aed, formatDateTime } from "./format";
+import { PdfViewer } from "./PdfViewer";
 import { LeadCardSuggestions } from "./Suggestions";
 import { Conf, LocationPath, StatusChip, Tip } from "./ui";
 
@@ -253,14 +254,16 @@ function Documents({ jobId }: { jobId: string }) {
             {shown && (
               <div style={{ display: "grid", gap: 6 }}>
                 {d.is_pdf ? (
-                  <iframe title={typeLabel(d.doc_type)} src={apiUrl(d.url)} className="doc-frame" />
+                  <PdfViewer src={apiUrl(d.url)} title={typeLabel(d.doc_type)} className="doc-pdf" />
                 ) : (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={apiUrl(d.url)} alt={d.caption || typeLabel(d.doc_type)} className="doc-image" />
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={apiUrl(d.url)} alt={d.caption || typeLabel(d.doc_type)} className="doc-image" />
+                    <a href={apiUrl(d.url)} target="_blank" rel="noopener noreferrer" className="doc-open">
+                      <Icon name="external-link" size={14} /> Open in a new tab
+                    </a>
+                  </>
                 )}
-                <a href={apiUrl(d.url)} target="_blank" rel="noopener noreferrer" className="doc-open">
-                  <Icon name="external-link" size={14} /> Open in a new tab
-                </a>
               </div>
             )}
           </div>
