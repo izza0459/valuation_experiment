@@ -47,7 +47,10 @@ for f in $FILES; do
   git -C "$REPO" show "$SHA:experiment/deploy/$f" > "$f.new" 2>/dev/null || rm -f "$f.new"
 done
 chmod +x autodeploy.sh.new
-rm -rf app.prev && mv app app.prev && mv app.new app
+# A first deploy has no previous code to keep.
+rm -rf app.prev
+if [ -d app ]; then mv app app.prev; fi
+mv app.new app
 mkdir -p prev
 for f in $FILES; do
   if [ -f "$f" ] && [ "$f" != autodeploy.sh ]; then cp "$f" prev/; fi
@@ -84,8 +87,9 @@ if docker compose up -d --build --no-deps $SERVICES && reload_caddy && healthy; 
   log "deployed $SHA"
 else
   log "deploy of $SHA FAILED; rolling back"
-  rm -rf app.failed && mv app app.failed && mv app.prev app
-  cp prev/* .
+  rm -rf app.failed && mv app app.failed
+  if [ -d app.prev ]; then mv app.prev app; fi
+  cp prev/* . 2>/dev/null || true
   # shellcheck disable=SC2086
   docker compose up -d --build --no-deps $SERVICES
   reload_caddy || true
