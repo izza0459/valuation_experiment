@@ -7,7 +7,7 @@
  * keys ("mortgage_security") or record ids.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { Button, Icon, Input, Select, Textarea } from "@/design-system";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -259,25 +259,101 @@ function CommentaryFill({ text, onFill }: { text: string; onFill?: (text: string
   );
 }
 
-/** Blanks still to fill in ("[date]", "[client]"): the report can't be
- * issued while one is left (backend apps/reports/context.unfilled_blanks). */
+/** Blanks still to fill in ("[date]", "[the client / the client's
+ * representative]"): the report can't be issued while one is left (backend
+ * apps/reports/context.unfilled_blanks). */
 const BLANK = /\[[^[\]\n]{1,160}\]/g;
 
+/** "[title deed / affection plan / floor plans]" offers each choice; a blank
+ * with no choices ("[date]") is typed in. */
+const choicesOf = (blank: string) =>
+  blank.slice(1, -1).split(/\s+\/\s+/).map((c) => c.trim()).filter(Boolean);
+
+/** One field per blank, outside the text box. Filling one writes the answer
+ * into the text in place of the blank, so the report prints the finished
+ * sentence and never the field itself. */
 function Blanks({ text, autoFill, onFill }: { text: string; autoFill?: boolean; onFill?: (text: string) => void }) {
   const blanks = [...new Set((text.match(BLANK) ?? []).filter((b) => b !== "[●]"))];
-  // The commentary templates: their xxxxx and [blanks] fill in from this lead
+  // The commentary templates' xxxxx and [blanks] also fill in from this lead
   // (the ticked comparables and its own fields), here on request and
-  // automatically on Send for review; what's left is the valuer's to write.
-  if (autoFill && (blanks.length || text.includes("xxxxx"))) {
-    return <CommentaryFill text={text} onFill={onFill} />;
-  }
-  if (blanks.length === 0) return null;
+  // automatically on Send for review.
+  const commentary = autoFill && (blanks.length > 0 || text.includes("xxxxx"));
+  if (!commentary && blanks.length === 0) return null;
+  const fill = (blank: string, answer: string) => {
+    const a = answer.trim();
+    if (a && onFill) onFill(text.split(blank).join(a));
+  };
   return (
-    <div style={{ fontSize: 13, color: "#8a5300", marginTop: 6 }}>
-      Fill in {blanks.length === 1 ? "this blank" : `these ${blanks.length} blanks`} before the report is issued:{" "}
-      {blanks.slice(0, 6).join(", ")}
-      {blanks.length > 6 ? " …" : ""}
+    <div style={{ display: "grid", gap: 8, marginTop: 6 }}>
+      {blanks.length > 0 && onFill && (
+        <div className="blank-fields">
+          <div style={{ fontSize: 13, color: "#8a5300" }}>
+            Fill in {blanks.length === 1 ? "this blank" : `these ${blanks.length} blanks`}. Your answer goes into the text above.
+          </div>
+          {blanks.map((blank) => (
+            <BlankField key={blank} blank={blank} onFill={(a) => fill(blank, a)} />
+          ))}
+        </div>
+      )}
+      {blanks.length > 0 && !onFill && (
+        <div style={{ fontSize: 13, color: "#8a5300" }}>
+          Fill in {blanks.length === 1 ? "this blank" : `these ${blanks.length} blanks`} before the report is issued:{" "}
+          {blanks.slice(0, 6).join(", ")}
+          {blanks.length > 6 ? " …" : ""}
+        </div>
+      )}
+      {commentary && <CommentaryFill text={text} onFill={onFill} />}
     </div>
+  );
+}
+
+const OTHER = "__other__";
+
+function BlankField({ blank, onFill }: { blank: string; onFill: (answer: string) => void }) {
+  const choices = choicesOf(blank);
+  const [typing, setTyping] = useState(choices.length < 2);
+  const [typed, setTyped] = useState("");
+  // The blank's own wording says what it is: "the client / the client's representative".
+  const inner = blank.slice(1, -1);
+  const label = inner.length > 70 ? `${inner.slice(0, 68)}…` : inner;
+  const apply = () => {
+    if (typed.trim()) onFill(typed);
+  };
+  return (
+    <label className="blank-field">
+      <span className="blank-field-label" title={inner}>{label}</span>
+      {typing ? (
+        <span className="row" style={{ gap: 6 }}>
+          <Input
+            value={typed}
+            placeholder={choices.length < 2 ? `Type the ${inner}` : "Type your own wording"}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                apply();
+              }
+            }}
+            style={{ height: 36 }}
+          />
+          <Button size="sm" onClick={apply} disabled={!typed.trim()}>Fill in</Button>
+          {choices.length >= 2 && (
+            <Button size="sm" variant="ghost" onClick={() => setTyping(false)}>Back to list</Button>
+          )}
+        </span>
+      ) : (
+        <Select
+          value=""
+          placeholder="Choose…"
+          options={[...choices.map((c) => ({ value: c, label: c })), { value: OTHER, label: "Other (type it in)" }]}
+          onChange={(e: ChangeEvent<HTMLSelectElement>) => {
+            if (e.target.value === OTHER) setTyping(true);
+            else if (e.target.value) onFill(e.target.value);
+          }}
+          style={{ height: 36 }}
+        />
+      )}
+    </label>
   );
 }
 
@@ -583,7 +659,8 @@ function LibraryField({
               placeholder={entry.title === "Custom" ? "Write the paragraph for this report" : undefined}
               onChange={(e) => onChange(entries.map((x, j) => (j === i ? { ...x, body: e.target.value } : x)))}
             />
-            <Blanks text={entry.body} />
+            <Blanks text={entry.body}
+              onFill={(t) => onChange(entries.map((x, j) => (j === i ? { ...x, body: t } : x)))} />
           </div>
         ))
       ) : (

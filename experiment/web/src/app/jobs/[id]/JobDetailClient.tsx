@@ -537,12 +537,6 @@ export function JobDetailClient({ id }: { id: string }) {
                 <span className="hide-app">Mark as lost</span>
               </button>
             )}
-            {me?.authenticated && me.user.is_admin && !job.hidden && (
-              <Button variant="ghost" size="sm" icon={<Icon name="eye-off" size={16} />} disabled={hidingLead}
-                onClick={() => setLeadHidden(true)} aria-label="Hide from lists" title="Hide this lead from the lists and dashboard (a test lead). Nothing is deleted.">
-                <span className="hide-app">Hide</span>
-              </Button>
-            )}
             {job.can_reassign && !showPanel && (
               <Button variant="outline" size="sm" icon={<Icon name="user-round-pen" size={16} />} onClick={() => setReassigning(true)}
                 aria-label="Reassign lead">
