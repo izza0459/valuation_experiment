@@ -1,4 +1,4 @@
-"""Valuers, ops and peer reviewers open every lead, but only the people
+"""Valuers, ops, peer reviewers and inspectors open every lead, but only the people
 assigned to a lead can work on it."""
 import pytest
 
@@ -12,7 +12,7 @@ pytestmark = pytest.mark.django_db
 __all__ = ["bank"]
 
 
-@pytest.mark.parametrize("role", [Role.VALUER, Role.OPS, Role.PEER_REVIEWER])
+@pytest.mark.parametrize("role", [Role.VALUER, Role.OPS, Role.PEER_REVIEWER, Role.INSPECTOR])
 def test_sees_every_lead_but_works_only_on_their_own(bank, role):
     dan, pat = make_user("dan", [Role.VALUER]), make_user("pat", [Role.PEER_REVIEWER])
     other = make_job(bank, dan, pat)
@@ -25,13 +25,6 @@ def test_sees_every_lead_but_works_only_on_their_own(bank, role):
     res = client.post(f"/api/jobs/{other.pk}/lost/", {"reason": "x"}, format="json")
     assert res.status_code == 403
     assert client.post(f"/api/jobs/{other.pk}/photos/reorder/", {"ids": []}, format="json").status_code == 403
-
-
-def test_inspectors_still_see_only_their_own(bank):
-    dan, pat = make_user("dan", [Role.VALUER]), make_user("pat", [Role.PEER_REVIEWER])
-    make_job(bank, dan, pat)
-    ines = make_user("ines", [Role.INSPECTOR])
-    assert ids(listing(ines)) == []
 
 
 def test_assigned_valuer_can_work(bank):

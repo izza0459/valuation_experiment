@@ -45,11 +45,11 @@ def can_create_jobs(user) -> bool:
 
 
 # These open every lead but act only on the leads they are assigned to.
-SEE_ALL_ROLES = (Role.VALUER, Role.OPS, Role.PEER_REVIEWER)
+SEE_ALL_ROLES = (Role.VALUER, Role.OPS, Role.PEER_REVIEWER, Role.INSPECTOR)
 
 
 def sees_all_jobs(user) -> bool:
-    """Platform admins, valuers, ops and peer reviewers see every job; doing
+    """Platform admins, valuers, ops, peer reviewers and inspectors see every job; doing
     anything on one still needs a role on it (roles_on_job)."""
     return is_platform_admin(user) or any(has_global_role(user, role) for role in SEE_ALL_ROLES)
 
