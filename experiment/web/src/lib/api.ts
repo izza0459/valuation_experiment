@@ -27,6 +27,12 @@ function readCookie(name: string): string | null {
 
 let csrfToken: string | null = null;
 
+/** Staging on the live address (the axia_env cookie, deploy/README.md) names
+ * its CSRF cookie apart, so the two copies never read each other's. */
+function csrfCookie(): string {
+  return readCookie("axia_env") === "staging" ? "csrftoken_staging" : "csrftoken";
+}
+
 /**
  * Session auth makes Django require a CSRF token on every unsafe request.
  * The cookie is the usual source; the token is also returned in the body so
@@ -35,14 +41,14 @@ let csrfToken: string | null = null;
  */
 async function getCsrfToken(forceFresh = false): Promise<string> {
   if (!forceFresh) {
-    const fromCookie = readCookie("csrftoken");
+    const fromCookie = readCookie(csrfCookie());
     if (fromCookie) return fromCookie;
     if (csrfToken) return csrfToken;
   }
   const res = await fetch(`${API_BASE_URL}/api/csrf/`, { credentials: "include" });
   const body = (await res.json()) as { csrfToken: string };
   csrfToken = body.csrfToken;
-  return readCookie("csrftoken") ?? csrfToken;
+  return readCookie(csrfCookie()) ?? csrfToken;
 }
 
 /**

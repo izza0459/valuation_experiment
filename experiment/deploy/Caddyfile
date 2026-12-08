@@ -5,22 +5,57 @@
 }
 :80 {
 	encode gzip
-	# The API goes straight to Django, told the visitor's request was HTTPS.
-	# Everything else, including the app's own /admin page, is the web app;
-	# Django's built-in admin isn't exposed.
-	handle /api/* {
-		reverse_proxy backend:8000 {
-			header_up X-Forwarded-Proto https
-			# A redeploy restarts Django (a few seconds): hold requests until
-			# it's back instead of failing them.
-			lb_try_duration 30s
-			lb_try_interval 500ms
+	# Checked in this order (a route keeps it; plain handles would sort the
+	# /api/* one first and staging's API calls would reach live).
+	route {
+		# Staging on this same address (README "Staging"): /__staging sets a
+		# cookie on this browser only, and from then on its requests go to the
+		# staging copy; /__staging/off clears it. Everyone else gets live.
+		handle /__staging {
+			header Set-Cookie "axia_env=staging; Path=/; Secure; SameSite=Lax; Max-Age=2592000"
+			header Cache-Control no-store
+			redir * /jobs 302
 		}
-	}
-	handle {
-		reverse_proxy web:3000 {
-			lb_try_duration 30s
-			lb_try_interval 500ms
+		handle /__staging/off {
+			header Set-Cookie "axia_env=; Path=/; Secure; SameSite=Lax; Max-Age=0"
+			header Cache-Control no-store
+			redir * /jobs 302
+		}
+		@staging header_regexp axia_env Cookie (^|;\s*)axia_env=staging(;|$)
+		handle @staging {
+			# Never served from a cache to someone on live, or the other way round.
+			header Cache-Control no-store
+			handle /api/* {
+				reverse_proxy staging-backend:8000 {
+					header_up X-Forwarded-Proto https
+					lb_try_duration 10s
+					lb_try_interval 500ms
+				}
+			}
+			handle {
+				reverse_proxy staging-web:3000 {
+					lb_try_duration 10s
+					lb_try_interval 500ms
+				}
+			}
+		}
+		# The API goes straight to Django, told the visitor's request was HTTPS.
+		# Everything else, including the app's own /admin page, is the web app;
+		# Django's built-in admin isn't exposed.
+		handle /api/* {
+			reverse_proxy backend:8000 {
+				header_up X-Forwarded-Proto https
+				# A redeploy restarts Django (a few seconds): hold requests until
+				# it's back instead of failing them.
+				lb_try_duration 30s
+				lb_try_interval 500ms
+			}
+		}
+		handle {
+			reverse_proxy web:3000 {
+				lb_try_duration 30s
+				lb_try_interval 500ms
+			}
 		}
 	}
 }

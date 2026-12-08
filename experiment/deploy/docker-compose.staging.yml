@@ -1,0 +1,34 @@
+# Staging on the live server and the live address (README "Staging"): only
+# its own Django and web app. It borrows the rest from live, on live's
+# network: the Postgres server (its own small database, valuation_staging),
+# Redis (database 1) and Caddy, which sends a browser that has the
+# axia_env=staging cookie here. No worker: background tasks run inline
+# (CELERY_TASK_ALWAYS_EAGER=true in its backend.env).
+#
+# Service names start with "staging-" so they never answer for live's
+# "backend" or "web" on the shared network.
+name: axia-staging
+services:
+  staging-backend:
+    build: ./app/backend
+    restart: unless-stopped
+    env_file: backend.env
+    command: sh /deploy/backend-start.sh
+    volumes:
+      - ./backend-start.sh:/deploy/backend-start.sh:ro
+      - media:/app/media
+    networks: [live]
+
+  staging-web:
+    build:
+      context: ./app/web
+      dockerfile: ../../web.Dockerfile
+      args: {API_PROXY_TARGET: "http://staging-backend:8000"}
+    restart: unless-stopped
+    depends_on: [staging-backend]
+    networks: [live]
+
+networks:
+  live: {external: true, name: axia_default}
+
+volumes: {media: {}}
