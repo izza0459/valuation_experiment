@@ -113,13 +113,6 @@ function Overview({ jobId }: { jobId: string }) {
         )}
       </div>
 
-      <div className="ov-group">
-        <Row label="Bayut ref"><span className="num">{job.bayut_internal_reference_no}</span></Row>
-        <Row label="Bank ref"><span className="num">{job.bank_reference_no}</span></Row>
-        <Row label="Bank">{job.bank_name}</Row>
-        <Row label="Purpose">{purposeLabel(job.purpose)}</Row>
-      </div>
-
       <LeadCardSuggestions
         jobId={jobId}
         suggestions={job.suggestions ?? []}
@@ -162,10 +155,6 @@ function Overview({ jobId }: { jobId: string }) {
 
     </div>
   );
-}
-
-function purposeLabel(p: string) {
-  return p ? p.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()) : "";
 }
 
 function Activity({ jobId }: { jobId: string }) {
