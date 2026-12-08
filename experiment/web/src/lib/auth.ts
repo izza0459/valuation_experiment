@@ -27,7 +27,9 @@ export type Me =
         /** Ops and platform admins take instructions in. */
         can_create_jobs?: boolean;
         /** Someone reports to them: they see their team on the dashboard. */
-        is_manager?: boolean };
+        is_manager?: boolean;
+        /** Admins and managers; everyone else works from Jobs. */
+        can_see_dashboard?: boolean };
     };
 
 export function useMe() {

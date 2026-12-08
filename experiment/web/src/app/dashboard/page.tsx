@@ -9,6 +9,7 @@
  * how fast jobs are delivered.
  */
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -80,6 +81,12 @@ function turnaround(hours: number | null): string {
 
 export default function DashboardPage() {
   const { data: me } = useMe();
+  const router = useRouter();
+  const allowed = me?.authenticated ? Boolean(me.user.can_see_dashboard) : true;
+  // Only admins and managers have a dashboard; everyone else works from Jobs.
+  useEffect(() => {
+    if (!allowed) router.replace("/jobs");
+  }, [allowed, router]);
   const [range, setRange] = useState("30d");
   const [person, setPerson] = useState("");
   const [mapOpen, setMapOpen] = useState(true);
@@ -108,7 +115,7 @@ export default function DashboardPage() {
     queryKey: ["dashboard", range, person],
     queryFn: () =>
       apiFetch<Overview>(`/api/dashboard/?range=${range}${person ? `&person=${person}` : ""}`),
-    enabled: ready,
+    enabled: ready && allowed,
   });
   const canCreate = me?.authenticated ? Boolean(me.user.can_create_jobs ?? me.user.is_admin) : false;
 

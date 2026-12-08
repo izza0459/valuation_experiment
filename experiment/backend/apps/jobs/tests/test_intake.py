@@ -124,11 +124,14 @@ class TestCreate:
         assert not tabs["summary"]["can_edit"] and not tabs["checklist"]["can_edit"]
         assert tabs["summary"]["read_only_code"] == "forbidden"
 
-    def test_any_ops_person_can_see_and_set_up_any_job(self, admin, bank):
+    def test_ops_see_every_job_but_set_up_only_their_own(self, admin, bank):
         job = Job.objects.get(pk=create(admin, {"bank": bank.pk, "applicant_name": "A"}).json()["id"])
         other_ops = make_user("oscar", roles=[Role.OPS])
         client = APIClient()
         client.force_authenticate(other_ops)
+        body = client.get(f"/api/jobs/{job.pk}/").json()
+        assert body["tabs"]["address"]["can_edit"] is False
+        Job.objects.filter(pk=job.pk).update(admin_user=other_ops)
         assert client.get(f"/api/jobs/{job.pk}/").json()["tabs"]["address"]["can_edit"] is True
 
     def test_creates_a_job_with_its_property_and_tab_rows(self, admin, bank):

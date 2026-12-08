@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 from django.contrib.auth import get_user_model
 
+from apps.accounts.models import Role
 from apps.jobs.models import Job
 from apps.jobs.tests.test_tabs import bank, client_for, dan, job, patch
 from apps.jobs.workflow import JobStatus as S
@@ -33,6 +34,8 @@ class TestCoordinates:
         prop = job.property
         prop.latitude, prop.longitude = Decimal("55.2"), Decimal("25.1")
         prop.save()
+        dan.roles = [*dan.roles, Role.ADMIN]  # the dashboard is for admins and managers
+        dan.save()
         data = client_for(dan).get("/api/dashboard/").json()
         assert job.pk in data["misplaced"] and not any(p["id"] == job.pk for p in data["pins"])
 
