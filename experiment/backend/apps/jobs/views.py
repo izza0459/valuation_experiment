@@ -532,6 +532,8 @@ class JobAssignView(APIView):
     role on the lead (apps.jobs.assign)."""
 
     permission_classes = [IsAuthenticated, IsJobParticipantOrAdmin]
+    # A manager may reassign their team's lead without a role on it.
+    checks_own_actors = True
 
     def get(self, request, pk):
         from .assign import ROLE_LABELS, candidates
@@ -658,9 +660,12 @@ class DashboardView(APIView):
     def get(self, request):
         from django.contrib.auth import get_user_model
 
-        from apps.accounts.permissions import dashboard_jobs
+        from apps.accounts.permissions import can_see_dashboard, dashboard_jobs
 
         from . import dashboard
+
+        if not can_see_dashboard(request.user):
+            return Response({"code": "forbidden", "detail": "The dashboard is for admins and managers."}, status=403)
 
         params = request.query_params
         try:

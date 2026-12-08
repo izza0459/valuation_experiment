@@ -491,8 +491,8 @@ export const G = ({ cols = 2, children, gap = 18 }: { cols?: number; children: R
 
 // Pages that exist. "Valuation register" (S9) isn't built, so it isn't linked:
 // a nav item that leads to a 404 is worse than no item.
-const NAV: { key: string; label: string; icon: string; adminOnly?: boolean }[] = [
-  { key: "dashboard", label: "Dashboard", icon: "layout-dashboard" },
+const NAV: { key: string; label: string; icon: string; adminOnly?: boolean; dashboard?: boolean }[] = [
+  { key: "dashboard", label: "Dashboard", icon: "layout-dashboard", dashboard: true },
   { key: "jobs", label: "Jobs", icon: "briefcase" },
   { key: "admin", label: "Admin", icon: "settings", adminOnly: true },
 ];
@@ -539,7 +539,7 @@ export function Shell({ children, bare }: { children: React.ReactNode; bare?: bo
             <span className="brand-name">Valuations</span>
           </Link>
           <nav className="row" style={{ gap: 4 }}>
-            {NAV.filter((item) => !item.adminOnly || user.is_admin).map((item) => (
+            {NAV.filter((item) => (!item.adminOnly || user.is_admin) && (!item.dashboard || user.can_see_dashboard)).map((item) => (
               <Link key={item.key} href={"/" + item.key} className={"nav" + (active === item.key ? " on" : "")}>
                 <Icon name={item.icon} size={16} />
                 {item.label}
@@ -568,7 +568,7 @@ export function Shell({ children, bare }: { children: React.ReactNode; bare?: bo
       </main>
       {/* Phones (and the app): the sections as a bottom tab bar. */}
       <nav className="tabbar" aria-label="Primary">
-        {NAV.filter((item) => !item.adminOnly || user.is_admin).map((item) => (
+        {NAV.filter((item) => (!item.adminOnly || user.is_admin) && (!item.dashboard || user.can_see_dashboard)).map((item) => (
           <Link key={item.key} href={"/" + item.key} className={active === item.key ? "on" : ""}>
             <Icon name={item.icon} size={18} />
             {item.label}

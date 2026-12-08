@@ -92,6 +92,7 @@ class TestWhoAndWhen:
     def test_ops_and_the_inspector_can_book_it(self, job, presets):
         ops, ines = make_user("olga", roles=[Role.OPS]), make_user("ines")
         job.inspected_by = ines
+        job.admin_user = ops  # the lead's Ops
         job.save()
         job = at_scheduling(job)
         assert patch(client_for(ops), job, "scheduling", {"call_status": "utc", "call_remark": "x"}).status_code == 200

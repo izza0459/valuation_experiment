@@ -67,6 +67,12 @@ class TestFunnel:
         setup = funnel(val).json()["stages"][0]
         assert [j["id"] for j in setup["jobs"]] == [mine.pk]
 
+    def test_the_dashboard_is_for_admins_and_managers(self, bank):
+        val = make_user("val", roles=[Role.VALUER])
+        assert client_for(val).get("/api/dashboard/").status_code == 403
+        make_user("junior", roles=[Role.VALUER], manager=val)
+        assert client_for(val).get("/api/dashboard/").status_code == 200
+
     def test_bad_dates_are_refused(self, boss):
         assert funnel(boss, **{"from": "21/10/2026"}).status_code == 400
 
@@ -132,8 +138,9 @@ class TestCallbacksDue:
         data = self.overview(boss)
         assert data["callbacks"] == [] and data["tiles"]["callbacks_due"] == 0
 
-    def test_a_valuer_only_gets_their_own_callbacks(self, bank):
+    def test_a_manager_only_gets_their_teams_callbacks(self, bank):
         val = make_user("val", roles=[Role.VALUER])
+        make_user("junior", roles=[Role.VALUER], manager=val)  # managers see the dashboard
         mine, other = new_job(bank, status=S.SCHEDULING), new_job(bank, status=S.SCHEDULING)
         Job.objects.filter(pk=mine.pk).update(valuer=val)
         for job in (mine, other):

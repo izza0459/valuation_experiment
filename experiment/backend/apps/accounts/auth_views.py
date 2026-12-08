@@ -24,7 +24,7 @@ from rest_framework.views import APIView
 
 from . import cloudflare_access
 from .models import User
-from .permissions import can_create_jobs, is_platform_admin
+from .permissions import can_create_jobs, can_see_dashboard, is_platform_admin
 from .view_as import can_view_as
 
 logger = logging.getLogger(__name__)
@@ -40,6 +40,8 @@ def describe_user(user) -> dict:
         "can_create_jobs": can_create_jobs(user),
         # A manager sees their team on the dashboard.
         "is_manager": user.direct_reports.filter(is_active=True).exists(),
+        # Admins and managers; everyone else works from Jobs.
+        "can_see_dashboard": can_see_dashboard(user),
     }
 
 

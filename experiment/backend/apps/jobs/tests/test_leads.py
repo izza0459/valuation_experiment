@@ -93,10 +93,9 @@ class TestHierarchy:
         assert data["scope"] == "team" and {p["name"] for p in data["people"]} == {"Boss", "Amy", "Ben"}
         assert self.seen(amy)[0] == {jobs["amy"].pk, jobs["ben"].pk}
 
-    def test_anyone_else_sees_their_own(self, team):
+    def test_anyone_else_has_no_dashboard(self, team):
         boss, amy, ben, out, jobs = team
-        ids, data = self.seen(ben)
-        assert ids == {jobs["ben"].pk} and data["scope"] == "mine" and data["people"] == []
+        assert client_for(ben).get("/api/dashboard/").status_code == 403
 
     def test_an_admin_sees_everything(self, team):
         ids, data = self.seen(make_user("root", roles=[Role.ADMIN]))

@@ -44,10 +44,21 @@ def can_create_jobs(user) -> bool:
     return bool(user and user.is_authenticated and user.is_active)
 
 
+# These open every lead but act only on the leads they are assigned to.
+SEE_ALL_ROLES = (Role.VALUER, Role.OPS, Role.PEER_REVIEWER)
+
+
 def sees_all_jobs(user) -> bool:
-    """Platform admins, valuers and ops see every job; editing still follows
-    the roles held on each job."""
-    return is_platform_admin(user) or has_global_role(user, Role.VALUER) or has_global_role(user, Role.OPS)
+    """Platform admins, valuers, ops and peer reviewers see every job; doing
+    anything on one still needs a role on it (roles_on_job)."""
+    return is_platform_admin(user) or any(has_global_role(user, role) for role in SEE_ALL_ROLES)
+
+
+def can_see_dashboard(user) -> bool:
+    """Admins, and managers for their team. Everyone else works from Jobs."""
+    if not user or not user.is_authenticated:
+        return False
+    return is_platform_admin(user) or user.direct_reports.filter(is_active=True).exists()
 
 
 def roles_on_job(user, job) -> set[str]:
@@ -62,8 +73,8 @@ def roles_on_job(user, job) -> set[str]:
     # The signing valuer isn't a separate role, but it must grant access.
     if getattr(job, "registered_valuer_id", None) == user.id:
         held.add(Role.VALUER)
-    # Ops take instructions in and look after Setup on every job.
-    if Role.OPS in (user.roles or []):
+    # Ops look after Setup on the leads they hold (the lead's Ops/admin).
+    if Role.OPS in (user.roles or []) and getattr(job, "admin_user_id", None) == user.id:
         held.add(Role.OPS)
     return held
 
@@ -131,7 +142,9 @@ class CanCreateJobs(permissions.BasePermission):
 
 
 class IsJobParticipantOrAdmin(permissions.BasePermission):
-    """Object-level guard for Job (and job-owned) endpoints."""
+    """Object-level guard for Job (and job-owned) endpoints: reading needs
+    access to the job; changing anything needs a role on it (or admin).
+    A view that decides who may act itself sets `checks_own_actors = True`."""
 
     message = "You do not hold a role on this job."
 
@@ -139,4 +152,9 @@ class IsJobParticipantOrAdmin(permissions.BasePermission):
         job = obj if hasattr(obj, "status") else getattr(obj, "job", None)
         if job is None:
             return False
-        return can_access_job(request.user, job)
+        if request.method in permissions.SAFE_METHODS or getattr(view, "checks_own_actors", False):
+            return can_access_job(request.user, job)
+        if is_platform_admin(request.user) or roles_on_job(request.user, job):
+            return True
+        self.message = "You can view this lead, but only the people assigned to it can work on it."
+        return False
