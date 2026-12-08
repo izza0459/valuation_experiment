@@ -1219,8 +1219,8 @@
    taller than the space below the pinned header, JobDetailClient adds
    .stagecol--compact (no names under the stages, smaller dots, tighter
    spacing), and only if it still doesn't fit, .stagecol--long (full height,
-   pinned at its bottom going down and its top going up; never scrolling inside). In the right column the lead panel
-   scrolls and the Mark as lost / Reassign buttons stay pinned below it.
+   pinned at its bottom going down and its top going up; never scrolling inside). The right column (lead panel,
+   Mark as lost, Reassign) works the same way, without the compact step.
    (At 1100px and below the columns stack; see above.) */
 @media (min-width: 1101px) {
   .jobcols { --side-top: calc(var(--topbar-h, 56px) + var(--jobpin-h, 150px)); }
@@ -1231,9 +1231,6 @@
     /* 56px = the page's bottom padding: a sticky column can't extend past the
        bottom of its row, so any taller and it would be pushed up under the
        top bar once the page is scrolled to the end. */
-  }
-  .jobcols > .sidecol {
-    max-height: calc(100vh - var(--side-top) - 56px);
   }
   /* The rail has no max-height or scrollbar: it shows every stage in full. */
   .jobcols > .stagecol { max-height: none; }
@@ -1254,15 +1251,10 @@
   .jobcols > .stagecol.stagecol--long { top: var(--rail-top, var(--side-top)); }
   .jobcols > .sidecol { display: flex; flex-direction: column; gap: 10px; }
   .jobcols > .sidecol > * { flex: none; }
-  .jobcols > .sidecol > .rightpanel {
-    /* RightPanel sets flex-shrink: 0 inline, so this needs !important to shrink. */
-    flex: 0 1 auto !important;
-    min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-  }
+  /* The lead panel shows in full, never scrolling inside itself: when the
+     column is taller than the window it follows the scroll like the rail
+     (.sidecol--long, useTallSticky in JobDetailClient). */
+  .jobcols > .sidecol.sidecol--long { top: var(--rail-top, var(--side-top)); }
 }
 
 /* Desktop: the lead header and the stage bar stay pinned under the top bar.

@@ -130,77 +130,12 @@ export function JobDetailClient({ id }: { id: string }) {
       for (const [name] of boxes) root.style.removeProperty(name);
     };
   }, [pinEl, stagePinEl]);
-  // The workflow rail is pinned under the lead header (desktop) and never
-  // scrolls inside itself. If it is taller than the space below the header
-  // (short windows), it goes compact (.stagecol--compact: no names under the
-  // stages, smaller dots, tighter spacing). If even that doesn't fit
-  // (.stagecol--long), it stays sticky but its pinned position follows the
-  // scroll: scrolling down it moves up with the page until its bottom meets
-  // the window's bottom, then stays there; scrolling up it moves down until
-  // its top is back under the header. Every part stays reachable. See vp.css.
+  // The workflow rail and the lead panel are pinned under the lead header
+  // (desktop) and never scroll inside themselves (useTallSticky below).
   const [railEl, setRailEl] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    if (!railEl) return;
-    const desktop = window.matchMedia("(min-width: 1101px)");
-    let long = false;
-    let top = 0; // where the rail sits in the window while pinned, in px
-    let lastY = window.scrollY;
-    let frame = 0;
-    const limits = () => {
-      const root = document.documentElement;
-      const sideTop = (parseFloat(root.style.getPropertyValue("--topbar-h")) || 56)
-        + (parseFloat(root.style.getPropertyValue("--jobpin-h")) || 150);
-      return { sideTop, lowest: window.innerHeight - railEl.offsetHeight - 16 };
-    };
-    const place = () => {
-      frame = 0;
-      const y = window.scrollY;
-      const delta = y - lastY;
-      lastY = y;
-      if (!long) return;
-      const { sideTop, lowest } = limits();
-      top = Math.min(sideTop, Math.max(lowest, top - delta));
-      railEl.style.setProperty("--rail-top", `${Math.round(top)}px`);
-    };
-    const onScroll = () => { if (!frame) frame = requestAnimationFrame(place); };
-    const fit = () => {
-      railEl.classList.remove("stagecol--compact", "stagecol--long");
-      long = false;
-      if (desktop.matches) {
-        const { sideTop } = limits();
-        const room = window.innerHeight - sideTop - 16;
-        if (railEl.offsetHeight > room) {
-          railEl.classList.add("stagecol--compact");
-          if (railEl.offsetHeight > room) {
-            railEl.classList.add("stagecol--long");
-            long = true;
-            // Keep it where it is on screen, within the new limits.
-            const { lowest } = limits();
-            const now = railEl.getBoundingClientRect().top;
-            top = Math.min(sideTop, Math.max(lowest, now));
-            lastY = window.scrollY;
-            railEl.style.setProperty("--rail-top", `${Math.round(top)}px`);
-            return;
-          }
-        }
-      }
-      railEl.style.removeProperty("--rail-top");
-    };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(railEl);
-    if (pinEl) observer.observe(pinEl);
-    window.addEventListener("resize", fit);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", fit);
-      window.removeEventListener("scroll", onScroll);
-      if (frame) cancelAnimationFrame(frame);
-      railEl.classList.remove("stagecol--compact", "stagecol--long");
-      railEl.style.removeProperty("--rail-top");
-    };
-  }, [railEl, pinEl]);
+  const [sideEl, setSideEl] = useState<HTMLElement | null>(null);
+  useTallSticky(railEl, pinEl, "stagecol");
+  useTallSticky(sideEl, pinEl, "sidecol", false);
   // The include-in-report step, and where to go once it is saved.
   const [reportStep, setReportStep] = useState<string | null>(null);
   const [losing, setLosing] = useState(false);
@@ -827,7 +762,7 @@ export function JobDetailClient({ id }: { id: string }) {
             it (Review and Send to bank need the full width). On desktop it can
             be hidden, when the centre takes the width. */}
         {panelOnScreen && (
-          <div className="sidecol">
+          <div className="sidecol" ref={setSideEl}>
             <RightPanel jobId={id} onHide={canHidePanel ? hidePanel : undefined} />
             {job.can_mark_lost && (
               <button type="button" className="lost-btn" onClick={() => setLosing(true)}>
@@ -935,4 +870,81 @@ function CallLog({ calls }: { calls: CallAttempt[] }) {
       )}
     </div>
   );
+}
+
+/**
+ * A side column pinned under the lead header that never scrolls inside
+ * itself. If it is taller than the space below the header (short windows),
+ * the rail first goes compact (<base>--compact: no names under the stages,
+ * smaller dots, tighter spacing). If it still doesn't fit (<base>--long), it
+ * stays sticky but its pinned position follows the scroll: scrolling down it
+ * moves up with the page until its bottom meets the window's bottom, then
+ * stays there; scrolling up it moves down until its top is back under the
+ * header. Every part stays reachable. See vp.css.
+ */
+function useTallSticky(el: HTMLElement | null, pinEl: HTMLElement | null, base: string, compact = true) {
+  useLayoutEffect(() => {
+    if (!el) return;
+    const compactClass = `${base}--compact`;
+    const longClass = `${base}--long`;
+    const desktop = window.matchMedia("(min-width: 1101px)");
+    let long = false;
+    let top = 0; // where the column sits in the window while pinned, in px
+    let lastY = window.scrollY;
+    let frame = 0;
+    const limits = () => {
+      const root = document.documentElement;
+      const sideTop = (parseFloat(root.style.getPropertyValue("--topbar-h")) || 56)
+        + (parseFloat(root.style.getPropertyValue("--jobpin-h")) || 150);
+      return { sideTop, lowest: window.innerHeight - el.offsetHeight - 16 };
+    };
+    const place = () => {
+      frame = 0;
+      const y = window.scrollY;
+      const delta = y - lastY;
+      lastY = y;
+      if (!long) return;
+      const { sideTop, lowest } = limits();
+      top = Math.min(sideTop, Math.max(lowest, top - delta));
+      el.style.setProperty("--rail-top", `${Math.round(top)}px`);
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(place); };
+    const fit = () => {
+      el.classList.remove(compactClass, longClass);
+      long = false;
+      if (desktop.matches) {
+        const { sideTop } = limits();
+        const room = window.innerHeight - sideTop - 16;
+        if (el.offsetHeight > room) {
+          if (compact) el.classList.add(compactClass);
+          if (el.offsetHeight > room) {
+            el.classList.add(longClass);
+            long = true;
+            // Keep it where it is on screen, within the new limits.
+            const { lowest } = limits();
+            const now = el.getBoundingClientRect().top;
+            top = Math.min(sideTop, Math.max(lowest, now));
+            lastY = window.scrollY;
+            el.style.setProperty("--rail-top", `${Math.round(top)}px`);
+            return;
+          }
+        }
+      }
+      el.style.removeProperty("--rail-top");
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    if (pinEl) observer.observe(pinEl);
+    window.addEventListener("resize", fit);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", fit);
+      window.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+      el.classList.remove(compactClass, longClass);
+      el.style.removeProperty("--rail-top");
+    };
+  }, [el, pinEl, base, compact]);
 }
