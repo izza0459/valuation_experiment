@@ -154,7 +154,9 @@ export function EvidenceTab({ jobId, canEdit, readOnlyReason }: { jobId: string;
   const remove = (c: Comparable) => void act(`/api/jobs/${jobId}/evidence/${c.id}/`, { method: "DELETE" });
 
   return (
-    <div style={{ display: "grid", gap: 18 }}>
+    // One column no wider than the tab: a wide comparables table scrolls
+    // sideways instead of stretching the AVM card past the lead panel.
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 18 }}>
       {!canEdit && readOnlyReason && (
         <Banner tone="blue" icon="lock">
           {readOnlyReason}
@@ -168,7 +170,7 @@ export function EvidenceTab({ jobId, canEdit, readOnlyReason }: { jobId: string;
 
       <AvmCard jobId={jobId} run={data.avm} ticked={ticked} canEdit={canEdit} onRun={refresh} check={data.check} threshold={data.threshold_pct} />
 
-      <div>
+      <div style={{ minWidth: 0 }}>
         <div className="row wrap" style={{ justifyContent: "space-between", gap: 10, marginBottom: 10 }}>
           <div className="row" style={{ minWidth: 0, gap: 6 }}>
             <div style={{ fontSize: 16 }}>Comparables</div>
@@ -226,7 +228,7 @@ export function EvidenceTab({ jobId, canEdit, readOnlyReason }: { jobId: string;
                 <CompCard key={c.id} c={c} canEdit={canEdit} onToggle={toggle} onRemove={remove} />
               ))}
             </div>
-            <div className="hide-app" style={{ overflowX: "auto" }}>
+            <div className="hide-app" style={{ overflowX: "auto", minWidth: 0 }}>
               <table className="grid" style={{ width: "100%", fontSize: 14, borderCollapse: "collapse" }}>
                 <thead>
                   <tr style={{ textAlign: "left", color: "var(--text-muted)", fontSize: 13 }}>
@@ -715,7 +717,7 @@ function AvmCard({
             </button>
             {showWorkings && (
               <div style={{ fontSize: 13, color: "var(--text-secondary)", marginTop: 8, display: "grid", gap: 8 }}>
-                <div style={{ overflowX: "auto" }}>
+                <div style={{ overflowX: "auto", minWidth: 0 }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
                     <thead>
                       <tr style={{ textAlign: "left", color: "var(--text-muted)" }}>

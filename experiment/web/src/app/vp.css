@@ -1161,7 +1161,9 @@
 .sc-pct.done { color: var(--accent); font-weight: 700; }
 
 /* Centre column: the stage header card, then the form card. */
-.maincol { flex: 1; min-width: 0; display: grid; gap: 14px; }
+.maincol { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+/* A wide table scrolls inside its card instead of pushing the column under the lead panel. */
+.maincol > *, .maincol .card > * { min-width: 0; }
 .stagehead { padding: 16px 20px !important; }
 .sh-eyebrow { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-bottom: 2px; }
 .sh-title { margin: 0; font-size: 18px; font-weight: 700; display: flex; align-items: center; flex-wrap: wrap; }
@@ -1638,3 +1640,9 @@
 @media (pointer: coarse) {
   .jl-check { width: 22px; height: 22px; }
 }
+
+/* Fill-in-the-blank fields under a report text box (FieldInput Blanks). */
+.blank-fields { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid #f0d9a8; background: #fdf7ea; border-radius: 8px; }
+.blank-field { display: grid; grid-template-columns: minmax(120px, 220px) minmax(0, 1fr); gap: 10px; align-items: center; }
+.blank-field-label { font-size: 13px; color: var(--text-secondary); overflow-wrap: anywhere; }
+@media (max-width: 700px) { .blank-field { grid-template-columns: 1fr; gap: 4px; } }
