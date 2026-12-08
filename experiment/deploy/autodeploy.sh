@@ -67,7 +67,14 @@ healthy() {
 
 reload_caddy() {
   [ "$RELOAD_CADDY" = 1 ] || return 0
-  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+  # The Caddyfile is mounted as a single file, and a new one is a new file
+  # the running container can't see: a changed one needs a fresh container
+  # (a second or two); an unchanged one only a reload.
+  if cmp -s Caddyfile prev/Caddyfile; then
+    docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+  else
+    docker compose up -d --force-recreate --no-deps caddy
+  fi
 }
 
 # shellcheck disable=SC2086 # SERVICES is a list
