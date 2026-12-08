@@ -41,58 +41,64 @@ commit to `main` replaces it.
 
 Not UAE-hosted (CLAUDE.md §7): demo/staging data only.
 
-## Staging (staging.bayutaxia.com)
+## Staging (on app.bayutaxia.com, switched by a cookie)
 
-A second, separate copy of the stack for testing before anything reaches
-`main`. It runs the same images and scripts as production, with its **own
-database, media, secrets and Cloudflare Access application**; nothing is
-shared with production. It deploys from the **`staging`** branch.
+A test copy of the app on the **same address** as live, with no subdomain of
+its own. Open **`https://app.bayutaxia.com/__staging`**: Caddy sets an
+`axia_env=staging` cookie on that browser, and from then on its requests go
+to the staging copy. An orange STAGING strip shows across the top, with
+**Back to live** (`/__staging/off`). Everyone else keeps getting live.
 
-**Workflow:** push to `staging` → live on staging in a minute or two → test →
-merge `staging` into `main` → production. The web app shows an orange
-"STAGING" strip on any `staging.` address. Report emails go to
-`REPORT_EMAIL_REDIRECT_TO`, never to a bank. Use test data only: don't copy
-the production database into staging.
+It deploys from the **`staging`** branch. **Workflow:** push to `staging` →
+live on staging in a few minutes → test → merge into `main` → production.
 
-**Where it runs.** Recommended: its own small EC2 (t3.small is enough), so a
-staging build or a bad migration can never slow down or touch production. It
-can also share the production EC2 (cheaper): it then listens on port 8080 and
-uses its own Docker project name, so containers, volumes and the database are
-still separate, but it shares CPU and memory.
+**Kept small on purpose.** Staging has only its own Django and web app
+(`docker-compose.staging.yml`, project `axia-staging`). It borrows the rest
+from live:
 
-**One-time setup** (an AWS admin and a Cloudflare Zero Trust admin):
+| | Staging uses |
+|---|---|
+| Database | live's Postgres server, its **own** database `valuation_staging` (its code may change the schema, so never live's) |
+| Jobs | at most **5**: a new job removes the oldest, with its photos, documents and PDFs (`STAGING_MAX_JOBS`) |
+| DLD sales | not imported |
+| Redis | live's, database 1 |
+| Background tasks | run inline; no worker container |
+| Caddy, tunnel, Access | live's: same address, same Cloudflare Access application |
+| Sign-in | its own cookie names and secret key, so the two copies never mix |
+| Email | printed to its log; reports go to `REPORT_EMAIL_REDIRECT_TO` if set, never to a bank |
 
-1. **Server.** On the new EC2, install Docker and `cloudflared` as for
-   production, and add the read-only GitHub deploy key as ssh host
-   `github-axia` (the production key can be reused; it is read-only).
+The live Caddyfile carries the switch, so `main` must hold it before staging
+can be reached. If staging is stopped, the cookie gets an error page:
+use `/__staging/off`.
+
+**One-time setup** (on the live EC2, after this is on `main`):
+
+1. **Database.**
+   ```sh
+   docker exec axia-db-1 createdb -U valuation valuation_staging
+   ```
 2. **Folder.**
    ```sh
    mkdir -p ~/axia-staging && cd ~/axia-staging
-   # copy in from this folder: docker-compose.yml Caddyfile backend-start.sh web.Dockerfile autodeploy.sh
-   cp backend-staging.env.example backend.env && chmod 600 backend.env   # fill it in
-   printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 24)" > .env && chmod 600 .env
-   # Only when sharing the production EC2:
-   printf 'COMPOSE_PROJECT_NAME=axia-staging\nHTTP_PORT=8080\n' >> .env
-   docker compose up -d db redis caddy
+   # from ~/axia: docker-compose.staging.yml backend-start.sh web.Dockerfile autodeploy.sh
+   cp ~/axia/repo/experiment/deploy/backend-staging.env.example backend.env && chmod 600 backend.env   # fill it in
    ```
-   `backend.env` needs a new `DJANGO_SECRET_KEY`, the staging Access AUD,
-   a test inbox in `REPORT_EMAIL_REDIRECT_TO`, and a first admin.
-3. **Cloudflare.**
-   - Tunnel: add the public hostname `staging.bayutaxia.com` → `http://localhost:80`
-     (or `:8080` when sharing the production EC2).
-   - Access: a new self-hosted application for `staging.bayutaxia.com`, with a
-     policy for the people who test (it can be narrower than production's).
-     Put its **AUD tag** in `CF_ACCESS_AUD`.
-4. **Auto-deploy.**
+   `backend.env` needs a new `DJANGO_SECRET_KEY`, live's Postgres password in
+   `DATABASE_URL`, and live's `CF_ACCESS_AUD`.
+3. **Auto-deploy.**
    ```sh
    sudo cp axia-staging-autodeploy.service axia-staging-autodeploy.timer /etc/systemd/system/
    sudo systemctl daemon-reload && sudo systemctl enable --now axia-staging-autodeploy.timer
    ```
-   It deploys the first commit on `staging` within a minute. Log:
-   `journalctl -u axia-staging-autodeploy`.
-5. **Branch.** Create `staging` on GitHub from `main`. Protect it like `main`
-   if you want reviews before deploying to staging.
+   It deploys the first commit on `staging` within a minute, then each new
+   one. Log: `journalctl -u axia-staging-autodeploy`.
+4. **People.** Copy the users and banks from live (no jobs):
+   ```sh
+   docker exec axia-backend-1 python manage.py dumpdata accounts.User accounts.ValuerProfile banks --indent 0 > /tmp/people.json
+   docker cp /tmp/people.json axia-staging-staging-backend-1:/tmp/ && rm /tmp/people.json
+   docker exec axia-staging-staging-backend-1 python manage.py loaddata /tmp/people.json
+   ```
 
-`autodeploy.sh` reads `AXIA_DIR`, `AXIA_BRANCH` and `AXIA_SITE` (set by the
-staging unit) and `HTTP_PORT` from the folder's `.env`. Without them it
-behaves exactly as before, so production is unaffected.
+`autodeploy.sh` reads `AXIA_DIR`, `AXIA_BRANCH`, `AXIA_COMPOSE_FILE`,
+`AXIA_SERVICES`, `AXIA_RELOAD_CADDY` and `AXIA_HEALTH_COOKIE` (set by the
+staging unit). Without them it deploys live exactly as before.

@@ -1,12 +1,17 @@
 [Unit]
-Description=Deploy staging.bayutaxia.com from GitHub staging when it changes
+Description=Deploy staging (app.bayutaxia.com with the staging cookie) from GitHub staging when it changes
 After=docker.service network-online.target
 
 [Service]
 Type=oneshot
 User=ubuntu
-# The same script as production, pointed at the staging folder, branch and site.
+# The same script as production, pointed at the staging folder, branch,
+# compose file and services. Live's Caddy routes to it, so no Caddy reload;
+# its health is checked through live's Caddy with the staging cookie.
 Environment=AXIA_DIR=/home/ubuntu/axia-staging
 Environment=AXIA_BRANCH=staging
-Environment=AXIA_SITE=staging.bayutaxia.com
+Environment=AXIA_COMPOSE_FILE=docker-compose.staging.yml
+Environment="AXIA_SERVICES=staging-backend staging-web"
+Environment=AXIA_RELOAD_CADDY=0
+Environment=AXIA_HEALTH_COOKIE=axia_env=staging
 ExecStart=/home/ubuntu/axia-staging/autodeploy.sh

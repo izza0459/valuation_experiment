@@ -6,15 +6,22 @@
 # A failed build or a site that doesn't come up healthy puts the previous
 # code back. A `main` without experiment/deploy/ is never deployed.
 #
-# Staging runs this same script from its own folder, branch and site name
-# (axia-staging-autodeploy.service sets the three variables below).
+# Staging runs this same script from its own folder and branch, with its own
+# compose file and services (axia-staging-autodeploy.service sets the
+# variables below; README "Staging"). Without them it deploys live as before.
 set -eu
 
 AXIA=${AXIA_DIR:-/home/ubuntu/axia}
 REPO=$AXIA/repo
 BRANCH=${AXIA_BRANCH:-main}
-SITE=${AXIA_SITE:-app.bayutaxia.com}
 DEPLOYED=$AXIA/deployed-sha
+# Staging: docker-compose.staging.yml, its two services, no Caddy of its own
+# (live's Caddy routes to it), and its health checked through that cookie.
+export COMPOSE_FILE="${AXIA_COMPOSE_FILE:-docker-compose.yml}"
+SERVICES=${AXIA_SERVICES:-backend celery web}
+RELOAD_CADDY=${AXIA_RELOAD_CADDY:-1}
+COOKIE=${AXIA_HEALTH_COOKIE:-}
+FILES="docker-compose.yml docker-compose.staging.yml Caddyfile backend-start.sh web.Dockerfile autodeploy.sh"
 log() { echo "$(date -u +%FT%TZ) $*"; }
 
 exec 9>"$AXIA/.autodeploy.lock"
@@ -27,8 +34,8 @@ git -C "$REPO" fetch -q origin "$BRANCH"
 SHA=$(git -C "$REPO" rev-parse "origin/$BRANCH")
 [ "$SHA" = "$(cat "$DEPLOYED" 2>/dev/null || true)" ] && exit 0
 
-if ! git -C "$REPO" cat-file -e "$SHA:experiment/deploy/docker-compose.yml" 2>/dev/null; then
-  log "skip $SHA: no experiment/deploy on $BRANCH"
+if ! git -C "$REPO" cat-file -e "$SHA:experiment/deploy/$COMPOSE_FILE" 2>/dev/null; then
+  log "skip $SHA: no experiment/deploy/$COMPOSE_FILE on $BRANCH"
   exit 0
 fi
 
@@ -36,29 +43,35 @@ log "deploying $SHA ($(git -C "$REPO" log -1 --format=%s "$SHA"))"
 cd "$AXIA"
 rm -rf app.new && mkdir app.new
 git -C "$REPO" archive "$SHA:experiment" backend web | tar x -C app.new
-for f in docker-compose.yml Caddyfile backend-start.sh web.Dockerfile autodeploy.sh; do
-  git -C "$REPO" show "$SHA:experiment/deploy/$f" > "$f.new"
+for f in $FILES; do
+  git -C "$REPO" show "$SHA:experiment/deploy/$f" > "$f.new" 2>/dev/null || rm -f "$f.new"
 done
 chmod +x autodeploy.sh.new
 rm -rf app.prev && mv app app.prev && mv app.new app
-mkdir -p prev && cp docker-compose.yml Caddyfile backend-start.sh web.Dockerfile prev/
-for f in docker-compose.yml Caddyfile backend-start.sh web.Dockerfile autodeploy.sh; do mv "$f.new" "$f"; done
-
-# The port Caddy listens on: 80, or HTTP_PORT from this folder's .env.
-PORT=$(sed -n 's/^HTTP_PORT=//p' .env 2>/dev/null | tail -1)
-PORT=${PORT:-80}
+mkdir -p prev
+for f in $FILES; do
+  if [ -f "$f" ] && [ "$f" != autodeploy.sh ]; then cp "$f" prev/; fi
+done
+for f in $FILES; do
+  if [ -f "$f.new" ]; then mv "$f.new" "$f"; fi
+done
 
 healthy() {
   for _ in $(seq 1 60); do
-    curl -fsS -o /dev/null -H "Host: app.bayutaxia.com" http://127.0.0.1/api/health/ \
-      && curl -fsS -o /dev/null -H "Host: app.bayutaxia.com" http://127.0.0.1/login && return 0
+    curl -fsS -o /dev/null -H "Host: app.bayutaxia.com" -H "Cookie: $COOKIE" http://127.0.0.1/api/health/ \
+      && curl -fsS -o /dev/null -H "Host: app.bayutaxia.com" -H "Cookie: $COOKIE" http://127.0.0.1/login && return 0
     sleep 5
   done
   return 1
 }
 
-if docker compose up -d --build --no-deps backend celery web \
-  && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile && healthy; then
+reload_caddy() {
+  [ "$RELOAD_CADDY" = 1 ] || return 0
+  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+}
+
+# shellcheck disable=SC2086 # SERVICES is a list
+if docker compose up -d --build --no-deps $SERVICES && reload_caddy && healthy; then
   echo "$SHA" > "$DEPLOYED"
   docker image prune -f >/dev/null
   log "deployed $SHA"
@@ -66,10 +79,11 @@ else
   log "deploy of $SHA FAILED; rolling back"
   rm -rf app.failed && mv app app.failed && mv app.prev app
   cp prev/* .
-  docker compose up -d --build --no-deps backend celery web
-  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile || true
+  # shellcheck disable=SC2086
+  docker compose up -d --build --no-deps $SERVICES
+  reload_caddy || true
   # Marked as handled so it isn't retried every minute; the previous code
-  # stays live until the next commit to main.
+  # stays live until the next commit to the branch.
   echo "$SHA" > "$DEPLOYED"
   exit 1
 fi

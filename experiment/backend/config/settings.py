@@ -156,6 +156,12 @@ if DEBUG:
 
 X_FRAME_OPTIONS = "DENY"
 SESSION_COOKIE_HTTPONLY = True
+# Staging runs on the live address (a cookie switches to it, deploy/README.md),
+# so it names its cookies apart or the two sign-ins would overwrite each other.
+SESSION_COOKIE_NAME = env("SESSION_COOKIE_NAME", default="sessionid")
+CSRF_COOKIE_NAME = env("CSRF_COOKIE_NAME", default="csrftoken")
+# Staging only: keep just the newest N jobs (apps.jobs.staging). 0 = keep all.
+STAGING_MAX_JOBS = env.int("STAGING_MAX_JOBS", default=0)
 SESSION_COOKIE_SAMESITE = "Lax"
 
 if not DEBUG:

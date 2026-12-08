@@ -15,3 +15,18 @@ def create_tab_data(sender, instance, created, **kwargs):
         return  # a fixture load (raw) brings its own tab rows
     for model in TAB_DATA_MODELS:
         model.objects.get_or_create(job=instance)
+
+
+@receiver(post_save, sender=Job)
+def keep_staging_small(sender, instance, created, **kwargs):
+    """Staging only (STAGING_MAX_JOBS): a new job pushes out the oldest
+    beyond the cap, once the request that made it has committed."""
+    from django.conf import settings
+
+    if not created or kwargs.get("raw") or settings.STAGING_MAX_JOBS <= 0:
+        return
+    from django.db import transaction
+
+    from .staging import trim_to_cap
+
+    transaction.on_commit(trim_to_cap)
